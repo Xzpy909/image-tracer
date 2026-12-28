@@ -14,11 +14,12 @@
 //! - [`ico`] for ICO and CUR, the icons and cursors of Windows
 //! - [`pnm`] for PBM, PGM, PPM, PAM and PFM
 //! - [`tga`] for TGA, also known as Targa
+//! - [`tiff`] for TIFF and BigTIFF, with all pages
 //!
 //! All of them give an [`Image`]. Their decoders work the same way: `read_info`
 //! describes the file without decoding it, `max_bytes` limits the size of an
 //! image, and `tolerant` gets what can be got from damaged files. Files with
-//! several images, such as icons, have a type for the file instead.
+//! several images, such as icons and TIFF, have a type for the file instead.
 //!
 //! Damaged files give a [`DecodeError`], and never a panic. Pixels are never color
 //! managed.
@@ -27,6 +28,7 @@ pub mod bmp;
 pub mod ico;
 pub mod pnm;
 pub mod tga;
+pub mod tiff;
 
 mod decoder;
 mod error;
