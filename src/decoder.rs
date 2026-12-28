@@ -1,6 +1,6 @@
 //! The decoder for all formats.
 
-use crate::{bmp, ico, pnm, tga, DecodeError, Image, Settings};
+use crate::{bmp, ico, pnm, tga, tiff, DecodeError, Image, Settings};
 
 /// The formats that can be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -14,6 +14,8 @@ pub enum Format {
     Pnm,
     /// TGA, see [`tga`].
     Tga,
+    /// TIFF and BigTIFF, see [`tiff`].
+    Tiff,
 }
 
 impl Format {
@@ -30,6 +32,8 @@ impl Format {
             Some(Format::Ico)
         } else if pnm::is_pnm(file) {
             Some(Format::Pnm)
+        } else if tiff::is_tiff(file) {
+            Some(Format::Tiff)
         } else if tga::has_footer(file) {
             Some(Format::Tga)
         } else {
@@ -45,6 +49,7 @@ impl Format {
             "ico" | "cur" => Format::Ico,
             "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" => Format::Pnm,
             "tga" | "icb" | "vda" | "vst" => Format::Tga,
+            "tif" | "tiff" => Format::Tiff,
             _ => return None,
         })
     }
@@ -105,7 +110,8 @@ impl<'a> Decoder<'a> {
     }
 
     /// Decodes the image. Of an icon or a cursor, this is the
-    /// [largest](ico::IcoFile::largest).
+    /// [largest](ico::IcoFile::largest), and of a TIFF file the
+    /// [main page](tiff::TiffFile::main_page).
     pub fn decode(&self) -> Result<Image, DecodeError> {
         let Settings { max_bytes, tolerant } = self.settings;
         let file = self.file;
@@ -117,6 +123,10 @@ impl<'a> Decoder<'a> {
             }
             Format::Pnm => pnm::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
             Format::Tga => tga::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
+            Format::Tiff => {
+                let file = tiff::TiffFile::new(file)?.max_bytes(max_bytes).tolerant(tolerant);
+                file.decode(file.main_page())
+            }
         }
     }
 }
