@@ -105,3 +105,6 @@ TGA files of the first version have nothing in them that says what they are. The
 ## License
 
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
+
+If you pass on image-tracer or a program that contains it, please give credit: keep the copyright line and the text of
+the license that you chose. With the Apache License, [NOTICE](NOTICE) belongs to it too.
