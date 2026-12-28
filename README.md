@@ -20,6 +20,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | ICO, CUR | All images in a file, with 1 to 32 bits per pixel, their masks and alpha, and the hotspots of cursors. PNG files inside are handed out for png-tracer |
 | TGA | Palettes, colors and gray with 8 to 32 bits, run lengths, alpha, any order of the pixels |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
+| TIFF | TIFF and BigTIFF with all pages, strips and tiles, 1 to 32 bits or floating point, gray, RGB, palettes, CMYK, YCbCr, alpha, any orientation, ICC profiles. Not compressed, or with LZW, Deflate, PackBits or fax (CCITT). JPEG inside is handed out for jpeg-tracer |
 
 BMP also has an encoder. The other formats have none.
 
@@ -34,7 +35,7 @@ Damaged files give an error, and never a panic. `tolerant(true)` gets what can b
 Each format has a module of its own, which tells more about a file:
 
 ```rust
-use image_tracer::{bmp, ico::IcoFile, tga};
+use image_tracer::{bmp, ico::IcoFile, tga, tiff::TiffFile};
 
 // Size, bits per pixel, palette and more, without the pixels.
 let info = tga::Decoder::new(&file).read_info()?;
@@ -46,6 +47,12 @@ if let Some(png) = entry.png() {
     // Give it to png-tracer.
 } else {
     let image = icon.decode(entry)?;
+}
+
+// All pages of a scan.
+let tiff = TiffFile::new(&file)?;
+for page in 0..tiff.page_count() {
+    let image = tiff.decode(page)?;
 }
 
 // The smallest BMP file, at 72 dpi.
@@ -64,6 +71,10 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
 - ICO and CUR: `decode` gives the error `Unsupported` if the largest image is a PNG file. Pixels of cursors that invert
   what is below them become transparent.
 - TGA: Huffman compression, which hardly any file has.
+- TIFF: `decode` gives the error `Unsupported` for JPEG, but `TiffFile::parts` and `TiffFile::jpeg_tables` have what
+  jpeg-tracer needs. Other compressions (Zstandard, LZMA, WebP, JPEG 2000), Lab and LogLuv colors, and samples of
+  different sizes in one pixel are not supported. CMYK becomes RGB with a simple formula, without its ICC profile, so
+  the colors differ from print. Camera RAW files are often TIFF inside, but need a RAW decoder.
 - PNM: only the first image of a file is read. PAM files with other channels, such as CMYK, give an error.
 
 TGA files of the first version have nothing in them that says what they are. They need the extension, or
@@ -83,6 +94,11 @@ TGA files of the first version have nothing in them that says what they are. The
   format says about it.
 - PNM: 6 real files are the same as in Pillow and FFmpeg. About 170 random ones have the expected samples, and those that
   Netpbm converted too are the same there.
+- TIFF: about 170 real files, most from the tests of libtiff and Pillow, were compared with ImageMagick, which uses
+  libtiff, and with Pillow, FFmpeg and tifffile. All that are not damaged have the same pixels as in at least one of
+  them, except for rounding. The exceptions are a file with signed samples of 32 bits, where the programs disagree, and a
+  tiny one where ImageMagick mixes up gray and alpha. 700 random files that tifffile wrote have the expected samples,
+  with all compressions except fax. About 490,000 damaged versions of these files gave no panic.
 
 `cargo test` also tries many damaged versions of small files in every format.
 

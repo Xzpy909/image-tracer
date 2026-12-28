@@ -7,7 +7,7 @@ description = "Image decoders in Rust, with no dependencies and no unsafe code"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Xzpy909/image-tracer"
 readme = "README.md"
-keywords = ["image", "decoder", "bmp", "ico", "tga"]
+keywords = ["image", "decoder", "bmp", "tga", "tiff"]
 categories = ["multimedia::images"]
 exclude = ["/.github", "/CLAUDE.md"]
 # Publishing to crates.io is a separate decision; remove this line to allow it.
