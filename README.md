@@ -1,0 +1,91 @@
+# image-tracer
+
+Image decoders in Rust, with no dependencies and no `unsafe` code.
+
+This is the place for formats that do not have their own tracer. PNG, JPEG, GIF, WebP, JPEG XL and HEIC are in
+png-tracer, jpeg-tracer, gif-tracer, webp-tracer, jxl-tracer and heic-tracer, and AVIF is in av1-tracer. BMP was in
+bmp-tracer before, and is here now.
+
+```rust
+// Any format. The extension helps with files that cannot be recognized.
+let image = image_tracer::Decoder::new(&file).extension("tga").decode()?;
+let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
+```
+
+## What it reads
+
+| Format | What is supported |
+| --- | --- |
+| BMP | All versions of the Windows and OS/2 headers, 1 to 32 bits per pixel, any color masks, run lengths, alpha, ICC profiles |
+| ICO, CUR | All images in a file, with 1 to 32 bits per pixel, their masks and alpha, and the hotspots of cursors. PNG files inside are handed out for png-tracer |
+| TGA | Palettes, colors and gray with 8 to 32 bits, run lengths, alpha, any order of the pixels |
+| PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
+
+BMP also has an encoder. The other formats have none.
+
+All decoders give the same `Image`: gray or RGB, with or without alpha, with samples of 8 bits, 16 bits or floating point.
+`to_rgba8` and `to_rgb8` turn any of them into 8 bits.
+
+Damaged files give an error, and never a panic. `tolerant(true)` gets what can be got from them instead, for viewers.
+`max_bytes` limits the size of an image, as small files can claim to be huge. The default is 1 GiB.
+
+## With more control
+
+Each format has a module of its own, which tells more about a file:
+
+```rust
+use image_tracer::{bmp, ico::IcoFile, tga};
+
+// Size, bits per pixel, palette and more, without the pixels.
+let info = tga::Decoder::new(&file).read_info()?;
+
+// An image of an icon. `largest` finds the largest one, and `entries` has all.
+let icon = IcoFile::new(&file)?;
+let entry = icon.largest();
+if let Some(png) = entry.png() {
+    // Give it to png-tracer.
+} else {
+    let image = icon.decode(entry)?;
+}
+
+// The smallest BMP file, at 72 dpi.
+let encoder = bmp::Encoder::new(width, height, bmp::ColorType::Rgb8);
+let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835, 2835))).encode(&rgb)?;
+```
+
+`cargo doc --open` shows the rest. `cargo run --release --example decode -- input.tga output.pam` converts a file.
+
+## What it does not do
+
+- It does not convert colors. An ICC profile is in `Image::icc_profile` for the app to apply.
+- It works on whole files in memory, not on streams.
+- BMP: more than 8 bits per channel are rounded. Huffman compression (OS/2), CMYK, and JPEG and PNG files inside a BMP
+  are very rare, and give the error `Unsupported`.
+- ICO and CUR: `decode` gives the error `Unsupported` if the largest image is a PNG file. Pixels of cursors that invert
+  what is below them become transparent.
+- TGA: Huffman compression, which hardly any file has.
+- PNM: only the first image of a file is read. PAM files with other channels, such as CMYK, give an error.
+
+TGA files of the first version have nothing in them that says what they are. They need the extension, or
+`tga::Decoder`.
+
+## How it was checked
+
+- BMP: the pixels of the 60 images of [BMP Suite](https://entropymine.com/jason/bmpsuite/) were compared with Pillow and
+  ImageMagick. `tests/bmp/fetch-suite.sh` downloads them for `cargo test`.
+- ICO and CUR: 56 bitmaps in icons and cursors, most of them from real programs and the others from the tests of Pillow
+  and a browser, have the same pixels as in ImageMagick and Pillow. So do 19 that these two programs made. Icons that
+  leave out the mask and give only the height of the image are read in full, as in browsers, while both programs cut
+  them in half.
+- TGA: 25 real files, with the 10 official ones among them, have the same colors as in FFmpeg 6.1, except for rounding
+  with 15 and 16 bits. So do about 220 random ones. The exceptions are files with 15 bits that are stored from right to
+  left, which FFmpeg does not turn around. Whether there is alpha differs, as FFmpeg does not read what version 2 of the
+  format says about it.
+- PNM: 6 real files are the same as in Pillow and FFmpeg. About 170 random ones have the expected samples, and those that
+  Netpbm converted too are the same there.
+
+`cargo test` also tries many damaged versions of small files in every format.
+
+## License
+
+[MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.

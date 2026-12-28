@@ -1,0 +1,60 @@
+g/pal1.bmp 127 64 eb74525f
+g/pal1bg.bmp 127 64 4f8022c6
+g/pal1wb.bmp 127 64 eb74525f
+g/pal4.bmp 127 64 d9b99f86
+g/pal4rle.bmp 127 64 d9b99f86
+g/pal8-0.bmp 127 64 0dc3db86
+g/pal8.bmp 127 64 0dc3db86
+g/pal8nonsquare.bmp 127 32 66818af4
+g/pal8os2.bmp 127 64 0dc3db86
+g/pal8rle.bmp 127 64 0dc3db86
+g/pal8topdown.bmp 127 64 0dc3db86
+g/pal8v4.bmp 127 64 0dc3db86
+g/pal8v5.bmp 127 64 0dc3db86
+g/pal8w124.bmp 124 61 f52eb0ab
+g/pal8w125.bmp 125 62 9e94cfa9
+g/pal8w126.bmp 126 63 91d0d12b
+g/rgb16-565.bmp 127 64 3b08d3f6
+g/rgb16-565pal.bmp 127 64 3b08d3f6
+g/rgb16.bmp 127 64 ce795027
+g/rgb24.bmp 127 64 dc14976d
+g/rgb24pal.bmp 127 64 dc14976d
+g/rgb32.bmp 127 64 dc14976d
+g/rgb32bf.bmp 127 64 dc14976d
+q/pal1p1.bmp 127 64 853be9d9
+q/pal2.bmp 127 64 451d7733
+q/pal4rletrns.bmp 127 64 77b1be1c
+q/pal8offs.bmp 127 64 0dc3db86
+q/pal8os2sp.bmp 127 64 0dc3db86
+q/pal8os2v2-16.bmp 127 64 0dc3db86
+q/pal8os2v2.bmp 127 64 0dc3db86
+q/pal8oversizepal.bmp 127 64 0dc3db86
+q/pal8rletrns.bmp 127 64 a3cbfa1c
+q/rgb16-231.bmp 127 64 4677124b
+q/rgb24jpeg.bmp error
+q/rgb24largepal.bmp 127 64 dc14976d
+q/rgb24lprof.bmp 127 64 dc14976d
+q/rgb24png.bmp error
+q/rgb24prof.bmp 127 64 dc14976d
+q/rgb32-111110.bmp 127 64 2734ffcb
+q/rgb32bf-xbgr.bmp 127 64 dc14976d
+q/rgb32fakealpha.bmp 127 64 dc14976d
+q/rgb32h52.bmp 127 64 dc14976d
+q/rgba16-4444.bmp 127 64 72b2edb4
+q/rgba32.bmp 127 64 e041b498
+q/rgba32abf.bmp 127 64 e041b498
+q/rgba32h56.bmp 127 64 e041b498
+b/badbitcount.bmp error
+b/badbitssize.bmp 127 64 eb74525f
+b/baddens1.bmp 127 64 eb74525f
+b/baddens2.bmp 127 64 eb74525f
+b/badfilesize.bmp 127 64 eb74525f
+b/badheadersize.bmp 127 64 eb74525f
+b/badpalettesize.bmp 127 64 0dc3db86
+b/badplanes.bmp 127 64 eb74525f
+b/badrle.bmp 127 64 d1396648 damaged
+b/badwidth.bmp error
+b/pal8badindex.bmp 127 64 0a6027ff
+b/reallybig.bmp error
+b/rletopdown.bmp 127 64 0dc3db86
+b/shortfile.bmp 127 64 23b5844a damaged

@@ -1,0 +1,26 @@
+[package]
+name = "image-tracer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Image decoders in Rust, with no dependencies and no unsafe code"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Xzpy909/image-tracer"
+readme = "README.md"
+keywords = ["image", "decoder", "bmp", "ico", "tga"]
+categories = ["multimedia::images"]
+exclude = ["/.github", "/CLAUDE.md"]
+# Publishing to crates.io is a separate decision; remove this line to allow it.
+publish = false
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+# Unoptimised pixel loops make the tests slow; the overflow checks stay on.
+[profile.test]
+opt-level = 2
+debug-assertions = true
+overflow-checks = true
