@@ -11,6 +11,7 @@
 //! has a module of its own, which tells more about a file:
 //!
 //! - [`bmp`] for BMP, with an encoder
+//! - [`dds`] for DDS, the textures of games
 //! - [`farbfeld`] for farbfeld
 //! - [`hdr`] for the HDR format of Radiance
 //! - [`ico`] for ICO and CUR, the icons and cursors of Windows
@@ -67,6 +68,7 @@ macro_rules! decoder {
 }
 
 pub mod bmp;
+pub mod dds;
 pub mod farbfeld;
 pub mod hdr;
 pub mod ico;
@@ -82,6 +84,7 @@ pub mod tiff;
 
 mod decoder;
 mod error;
+mod float;
 mod image;
 
 pub use decoder::{decode, Decoder, Format};

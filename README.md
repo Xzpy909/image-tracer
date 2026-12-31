@@ -19,6 +19,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | BMP | All versions of the Windows and OS/2 headers, 1 to 32 bits per pixel, any color masks, run lengths, alpha, ICC profiles |
 | ICO, CUR | All images in a file, with 1 to 32 bits per pixel, their masks and alpha, and the hotspots of cursors. PNG files inside are handed out for png-tracer |
 | TGA | Palettes, colors and gray with 8 to 32 bits, run lengths, alpha, any order of the pixels |
+| DDS | BC1 to BC7 (DXT, ATI), and pixels without compression as whole or floating point numbers. All sizes, layers, sides of cubes and slices of volumes |
 | Farbfeld | Everything |
 | HDR (Radiance) | RGBE with old and new run lengths, in any direction, as floating point |
 | JPEG 2000 | JP2 files and codestreams (J2K), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
@@ -78,6 +79,8 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   are very rare, and give the error `Unsupported`.
 - ICO and CUR: `decode` gives the error `Unsupported` if the largest image is a PNG file. Pixels of cursors that invert
   what is below them become transparent.
+- DDS: YUV, depth and a few other rare kinds of pixels give the error `Unsupported`. With two channels, which are mostly
+  directions of light, the image is red and green, and blue is not computed.
 - HDR: files with XYZ colors give the error `Unsupported`. The samples are linear light, and `to_rgba8` does not convert
   them.
 - PSD and PSB: single layers are not read, only the image that shows all together. `Info::has_merged_image` tells
@@ -106,6 +109,8 @@ TGA files of the first version have nothing in them that says what they are. The
   and a browser, have the same pixels as in ImageMagick and Pillow. So do 19 that these two programs made. Icons that
   leave out the mask and give only the height of the image are read in full, as in browsers, while both programs cut
   them in half.
+- DDS: 24 real files from the tests of Pillow have the same pixels as in Pillow, except for rounding. So do 4,096 random
+  blocks of each kind from BC1 to BC7 as in bcdec. BC6H and BC7 are exactly the same there.
 - JPEG 2000: about 30 real files, most from the tests of Pillow and glymur, were compared with OpenJPEG 2.5.4. Files
   without loss have the same samples, and files with loss differ by rounding. So do about 1,200 random ones that OpenJPEG
   wrote, with all options that it has for tiles, precincts, code-blocks and the order of the packets.
