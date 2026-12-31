@@ -12,6 +12,7 @@
 //!
 //! - [`bmp`] for BMP, with an encoder
 //! - [`ico`] for ICO and CUR, the icons and cursors of Windows
+//! - [`jpeg2000`] for JPEG 2000: JP2 files and codestreams
 //! - [`pnm`] for PBM, PGM, PPM, PAM and PFM
 //! - [`tga`] for TGA, also known as Targa
 //! - [`tiff`] for TIFF and BigTIFF, with all pages
@@ -26,6 +27,7 @@
 
 pub mod bmp;
 pub mod ico;
+pub mod jpeg2000;
 pub mod pnm;
 pub mod tga;
 pub mod tiff;

@@ -3,4 +3,5 @@ Copyright 2026 xzpy
 https://github.com/Xzpy909/image-tracer
 
 The code tables in src/tiff/fax.rs are those of the ITU-T Recommendations T.4
-and T.6, and the tables in src/tiff/flate.rs are those of RFC 1951.
+and T.6, the tables in src/tiff/flate.rs are those of RFC 1951, and those in
+src/jpeg2000 are from ITU-T Recommendation T.800 (JPEG 2000).

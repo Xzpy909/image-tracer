@@ -1,6 +1,6 @@
 //! The decoder for all formats.
 
-use crate::{bmp, ico, pnm, tga, tiff, DecodeError, Image, Settings};
+use crate::{bmp, ico, jpeg2000, pnm, tga, tiff, DecodeError, Image, Settings};
 
 /// The formats that can be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -10,6 +10,8 @@ pub enum Format {
     Bmp,
     /// Icons (ICO) and cursors (CUR), see [`ico`].
     Ico,
+    /// JPEG 2000, see [`jpeg2000`].
+    Jpeg2000,
     /// PBM, PGM, PPM, PAM and PFM, see [`pnm`].
     Pnm,
     /// TGA, see [`tga`].
@@ -30,6 +32,8 @@ impl Format {
             Some(Format::Bmp)
         } else if ico::is_ico(file) {
             Some(Format::Ico)
+        } else if jpeg2000::is_jpeg2000(file) {
+            Some(Format::Jpeg2000)
         } else if pnm::is_pnm(file) {
             Some(Format::Pnm)
         } else if tiff::is_tiff(file) {
@@ -47,6 +51,7 @@ impl Format {
         Some(match extension.to_ascii_lowercase().as_str() {
             "bmp" | "dib" | "rle" => Format::Bmp,
             "ico" | "cur" => Format::Ico,
+            "jp2" | "jpx" | "jpf" | "j2k" | "j2c" | "jpc" => Format::Jpeg2000,
             "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" => Format::Pnm,
             "tga" | "icb" | "vda" | "vst" => Format::Tga,
             "tif" | "tiff" => Format::Tiff,
@@ -120,6 +125,9 @@ impl<'a> Decoder<'a> {
             Format::Ico => {
                 let file = ico::IcoFile::new(file)?.max_bytes(max_bytes).tolerant(tolerant);
                 file.decode(file.largest())
+            }
+            Format::Jpeg2000 => {
+                jpeg2000::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode()
             }
             Format::Pnm => pnm::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
             Format::Tga => tga::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
