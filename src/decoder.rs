@@ -1,8 +1,8 @@
 //! The decoder for all formats.
 
 use crate::{
-    bmp, farbfeld, hdr, ico, jpeg2000, pcx, pnm, psd, qoi, sgi, sun, tga, tiff, DecodeError, Image,
-    Settings,
+    bmp, dds, farbfeld, hdr, ico, jpeg2000, pcx, pnm, psd, qoi, sgi, sun, tga, tiff, DecodeError,
+    Image, Settings,
 };
 
 /// The formats that can be decoded.
@@ -11,6 +11,8 @@ use crate::{
 pub enum Format {
     /// BMP, see [`bmp`].
     Bmp,
+    /// DDS, see [`dds`].
+    Dds,
     /// Farbfeld, see [`farbfeld`].
     Farbfeld,
     /// The HDR format of Radiance, see [`hdr`].
@@ -55,6 +57,8 @@ impl Format {
             Some(Format::Pnm)
         } else if tiff::is_tiff(file) {
             Some(Format::Tiff)
+        } else if dds::is_dds(file) {
+            Some(Format::Dds)
         } else if farbfeld::is_farbfeld(file) {
             Some(Format::Farbfeld)
         } else if hdr::is_hdr(file) {
@@ -81,6 +85,7 @@ impl Format {
     pub fn from_extension(extension: &str) -> Option<Format> {
         Some(match extension.to_ascii_lowercase().as_str() {
             "bmp" | "dib" | "rle" => Format::Bmp,
+            "dds" => Format::Dds,
             "ff" => Format::Farbfeld,
             "hdr" | "pic" | "rgbe" => Format::Hdr,
             "ico" | "cur" => Format::Ico,
@@ -165,6 +170,7 @@ impl<'a> Decoder<'a> {
         }
         match self.format.ok_or(DecodeError::UnknownFormat)? {
             Format::Bmp => decode!(bmp),
+            Format::Dds => decode!(dds),
             Format::Farbfeld => decode!(farbfeld),
             Format::Hdr => decode!(hdr),
             Format::Pcx => decode!(pcx),
