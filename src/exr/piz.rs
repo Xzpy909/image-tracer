@@ -93,8 +93,8 @@ impl<'a> Bits<'a> {
     }
 }
 
-/// Reads the Huffman code.
-fn read_codes(data: &[u8], count: usize) -> Result<Vec<u16>, DecodeError> {
+/// Reads numbers with a Huffman code. DWAA and DWAB have it too.
+pub fn read_codes(data: &[u8], count: usize) -> Result<Vec<u16>, DecodeError> {
     let error = DecodeError::Invalid("code of a PIZ chunk");
     let mut data = Reader(data);
     let (first, last) = (data.u32()? as usize, data.u32()? as usize);

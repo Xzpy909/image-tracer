@@ -192,8 +192,11 @@ impl Chunk<'_> {
         let row_length = |i: usize| planes[i].width * channels[i].kind.bytes();
         let length = rows.iter().map(|&i| row_length(i)).sum();
         // Deflate makes the data up to about 1000 times smaller, and PIZ even a bit more. This
-        // stops small files from using a lot of memory.
-        if data.len() < length / 4096 {
+        // stops small files from using a lot of memory. DWAA and DWAB can shrink a block of 64
+        // samples to 4 bytes before that.
+        let is_dwa = matches!(self.header.compression, Compression::Dwaa | Compression::Dwab);
+        let most = if is_dwa { 4096 * 64 } else { 4096 };
+        if data.len() < length / most {
             return Err(DecodeError::Truncated);
         }
         let data = decompress(self.header.compression, data, channels, &planes, &rows, length)?;

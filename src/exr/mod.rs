@@ -14,6 +14,7 @@
 //! The samples are linear light, as floating point numbers.
 
 mod compression;
+mod dwa;
 mod header;
 mod pixels;
 mod piz;
@@ -80,6 +81,10 @@ pub enum Compression {
     B44,
     /// The same, with shorter blocks where all pixels are the same.
     B44a,
+    /// The discrete cosine transform for colors, in chunks of 32 rows.
+    Dwaa,
+    /// The same, in chunks of 256 rows.
+    Dwab,
     /// Another one, with its number in the file. It cannot be decoded.
     Other(u8),
 }
@@ -95,6 +100,8 @@ impl Compression {
             5 => Compression::Pxr24,
             6 => Compression::B44,
             7 => Compression::B44a,
+            8 => Compression::Dwaa,
+            9 => Compression::Dwab,
             _ => Compression::Other(number),
         }
     }
@@ -103,7 +110,8 @@ impl Compression {
     fn rows(self) -> u32 {
         match self {
             Compression::Deflate | Compression::Pxr24 => 16,
-            Compression::Piz | Compression::B44 | Compression::B44a => 32,
+            Compression::Piz | Compression::B44 | Compression::B44a | Compression::Dwaa => 32,
+            Compression::Dwab => 256,
             _ => 1,
         }
     }

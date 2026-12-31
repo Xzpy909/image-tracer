@@ -1,9 +1,9 @@
 //! Decompresses chunks, which are some rows or a tile.
 
 use super::header::{Channel, Kind};
-use super::piz;
 use super::Compression;
-use crate::float::half;
+use super::{dwa, piz};
+use crate::float::{half, to_half};
 use crate::tiff::flate;
 use crate::DecodeError;
 use std::sync::OnceLock;
@@ -52,7 +52,10 @@ pub fn decompress(
         Compression::B44 | Compression::B44a => {
             interleave(&b44(data, channels, planes)?, channels, planes, rows)
         }
-        _ => return Err(DecodeError::Unsupported("this compression")),
+        Compression::Dwaa | Compression::Dwab => {
+            interleave(&dwa::decode(data, channels, planes)?, channels, planes, rows)
+        }
+        Compression::Other(_) => return Err(DecodeError::Unsupported("this compression")),
     };
     if out.len() == length {
         Ok(out)
@@ -61,7 +64,7 @@ pub fn decompress(
     }
 }
 
-fn read_run_lengths(mut data: &[u8], length: usize) -> Vec<u8> {
+pub fn read_run_lengths(mut data: &[u8], length: usize) -> Vec<u8> {
     let mut out = Vec::new();
     while let Some((&count, rest)) = data.split_first().filter(|_| out.len() < length) {
         let count = count as i8;
@@ -81,7 +84,7 @@ fn read_run_lengths(mut data: &[u8], length: usize) -> Vec<u8> {
 
 /// Each byte was stored as the difference to the one before it, and all bytes with even places
 /// before the others.
-fn restore(data: &[u8]) -> Vec<u8> {
+pub fn restore(data: &[u8]) -> Vec<u8> {
     let mut out = vec![0; data.len()];
     let half = data.len().div_ceil(2);
     let mut last = 128u8;
@@ -206,30 +209,7 @@ fn logarithm(sample: u16) -> u16 {
         // Minus infinity.
         return 0xFC00;
     }
-    let value = (value as f64).ln() * 8.0;
-    to_half(value.abs()) | if value < 0.0 { 0x8000 } else { 0 }
-}
-
-/// Rounds a number from 0 to 65504 to nearest.
-fn to_half(value: f64) -> u16 {
-    // The numbers of 16 bits have the same order as what they mean.
-    let mut low = 0u16;
-    let mut high = 0x7BFF;
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if half(middle) as f64 <= value {
-            low = middle;
-        } else {
-            high = middle - 1;
-        }
-    }
-    let next = (low + 1).min(0x7BFF);
-    let (below, above) = (value - half(low) as f64, half(next) as f64 - value);
-    if above < below || above == below && low % 2 == 1 {
-        next
-    } else {
-        low
-    }
+    to_half(((value as f64).ln() * 8.0) as f32)
 }
 
 /// Puts the rows of the channels in the usual order.
