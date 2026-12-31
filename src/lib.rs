@@ -17,6 +17,7 @@
 //! - [`jpeg2000`] for JPEG 2000: JP2 files and codestreams
 //! - [`pcx`] for PCX and DCX
 //! - [`pnm`] for PBM, PGM, PPM, PAM and PFM
+//! - [`psd`] for PSD and PSB, the files of Photoshop
 //! - [`qoi`] for QOI
 //! - [`sgi`] for the images of Silicon Graphics
 //! - [`sun`] for Sun Raster
@@ -72,6 +73,7 @@ pub mod ico;
 pub mod jpeg2000;
 pub mod pcx;
 pub mod pnm;
+pub mod psd;
 pub mod qoi;
 pub mod sgi;
 pub mod sun;

@@ -24,6 +24,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | JPEG 2000 | JP2 files and codestreams (J2K), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
 | PCX, DCX | 1 to 8 bits per plane, up to 4 planes, palettes, gray, RGB, alpha, all images of a DCX file |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
+| PSD, PSB | The merged image: 1 to 16 bits or floating point, gray, RGB, palettes, CMYK, duotone, alpha, ICC profiles. Not compressed, or with run lengths or Deflate |
 | QOI | Everything |
 | SGI | Gray and RGB with 8 or 16 bits, alpha, run lengths |
 | Sun Raster | 1 to 32 bits per pixel, palettes, run lengths |
@@ -79,6 +80,9 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   what is below them become transparent.
 - HDR: files with XYZ colors give the error `Unsupported`. The samples are linear light, and `to_rgba8` does not convert
   them.
+- PSD and PSB: single layers are not read, only the image that shows all together. `Info::has_merged_image` tells
+  whether Photoshop stored it. Lab and multichannel images give the error `Unsupported`. CMYK becomes RGB with a simple
+  formula.
 - SGI: palettes and colors packed into 8 bits, which were obsolete when the format was described.
 - Sun Raster: the unused byte of pixels with 32 bits is not read as alpha.
 - JPEG 2000: High-Throughput JPEG 2000 (JPH) and Lab colors give the error `Unsupported`. Smaller components are enlarged
@@ -108,6 +112,8 @@ TGA files of the first version have nothing in them that says what they are. The
 - PCX, QOI, SGI, Sun Raster and HDR: 16 real files have the same pixels as in Pillow, FFmpeg, ImageMagick or
   imagecodecs. So do about 120 random ones that Pillow and ImageMagick wrote. Farbfeld was only checked with files made for
   it, as none of these programs could write it.
+- PSD and PSB: 10 real files from the tests of Pillow have the same pixels as in Pillow and ImageMagick. So do 32 that
+  ImageMagick wrote, except for rounding. For gray with alpha, where ImageMagick differs, psd-tools agrees.
 - TGA: 25 real files, with the 10 official ones among them, have the same colors as in FFmpeg 6.1, except for rounding
   with 15 and 16 bits. So do about 220 random ones. The exceptions are files with 15 bits that are stored from right to
   left, which FFmpeg does not turn around. Whether there is alpha differs, as FFmpeg does not read what version 2 of the
