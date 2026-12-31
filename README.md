@@ -19,8 +19,14 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | BMP | All versions of the Windows and OS/2 headers, 1 to 32 bits per pixel, any color masks, run lengths, alpha, ICC profiles |
 | ICO, CUR | All images in a file, with 1 to 32 bits per pixel, their masks and alpha, and the hotspots of cursors. PNG files inside are handed out for png-tracer |
 | TGA | Palettes, colors and gray with 8 to 32 bits, run lengths, alpha, any order of the pixels |
+| Farbfeld | Everything |
+| HDR (Radiance) | RGBE with old and new run lengths, in any direction, as floating point |
 | JPEG 2000 | JP2 files and codestreams (J2K), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
+| PCX, DCX | 1 to 8 bits per plane, up to 4 planes, palettes, gray, RGB, alpha, all images of a DCX file |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
+| QOI | Everything |
+| SGI | Gray and RGB with 8 or 16 bits, alpha, run lengths |
+| Sun Raster | 1 to 32 bits per pixel, palettes, run lengths |
 | TIFF | TIFF and BigTIFF with all pages, strips and tiles, 1 to 32 bits or floating point, gray, RGB, palettes, CMYK, YCbCr, alpha, any orientation, ICC profiles. Not compressed, or with LZW, Deflate, PackBits or fax (CCITT). JPEG inside is handed out for jpeg-tracer |
 
 BMP also has an encoder. The other formats have none.
@@ -71,6 +77,10 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   are very rare, and give the error `Unsupported`.
 - ICO and CUR: `decode` gives the error `Unsupported` if the largest image is a PNG file. Pixels of cursors that invert
   what is below them become transparent.
+- HDR: files with XYZ colors give the error `Unsupported`. The samples are linear light, and `to_rgba8` does not convert
+  them.
+- SGI: palettes and colors packed into 8 bits, which were obsolete when the format was described.
+- Sun Raster: the unused byte of pixels with 32 bits is not read as alpha.
 - JPEG 2000: High-Throughput JPEG 2000 (JPH) and Lab colors give the error `Unsupported`. Smaller components are enlarged
   without smoothing. CMYK becomes RGB with a simple formula. Of JPX files, only the first image is read.
 - TGA: Huffman compression, which hardly any file has.
@@ -80,6 +90,7 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   the colors differ from print. Camera RAW files are often TIFF inside, but need a RAW decoder.
 - PNM: only the first image of a file is read. PAM files with other channels, such as CMYK, give an error.
 
+PCX files have only a few bits that say what they are, so another file could be taken for one.
 TGA files of the first version have nothing in them that says what they are. They need the extension, or
 `tga::Decoder`.
 
@@ -94,6 +105,9 @@ TGA files of the first version have nothing in them that says what they are. The
 - JPEG 2000: about 30 real files, most from the tests of Pillow and glymur, were compared with OpenJPEG 2.5.4. Files
   without loss have the same samples, and files with loss differ by rounding. So do about 1,200 random ones that OpenJPEG
   wrote, with all options that it has for tiles, precincts, code-blocks and the order of the packets.
+- PCX, QOI, SGI, Sun Raster and HDR: 16 real files have the same pixels as in Pillow, FFmpeg, ImageMagick or
+  imagecodecs. So do about 120 random ones that Pillow and ImageMagick wrote. Farbfeld was only checked with files made for
+  it, as none of these programs could write it.
 - TGA: 25 real files, with the 10 official ones among them, have the same colors as in FFmpeg 6.1, except for rounding
   with 15 and 16 bits. So do about 220 random ones. The exceptions are files with 15 bits that are stored from right to
   left, which FFmpeg does not turn around. Whether there is alpha differs, as FFmpeg does not read what version 2 of the
