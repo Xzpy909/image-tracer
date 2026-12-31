@@ -287,7 +287,7 @@ fn read_segments(
     while passes > 0 {
         let room = |segment: &Segment| segment.capacity - segment.passes;
         if block.segments.last().is_none_or(|segment| room(segment) == 0) {
-            let capacity = block.style.capacity(block.passes);
+            let capacity = block.style.capacity(block.passes, passes);
             block.segments.push(Segment { passes: 0, capacity, data: Vec::new() });
         }
         let index = block.segments.len() - 1;

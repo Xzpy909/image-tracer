@@ -20,8 +20,12 @@ impl Style {
         self.0 & 4 != 0
     }
     /// Stripes do not depend on the next one.
-    fn has_separate_stripes(self) -> bool {
+    pub fn has_separate_stripes(self) -> bool {
         self.0 & 8 != 0
+    }
+    /// High-Throughput JPEG 2000, which has other passes.
+    pub fn is_fast(self) -> bool {
+        self.0 & 0x40 != 0
     }
     /// Each plane ends with a mark that shows damage.
     fn has_marks(self) -> bool {
@@ -54,10 +58,10 @@ const SOUTH_NEGATIVE: u16 = 1 << 9;
 const WEST_NEGATIVE: u16 = 1 << 10;
 const EAST_NEGATIVE: u16 = 1 << 11;
 /// The coefficient itself is not zero.
-const FOUND: u16 = 1 << 12;
-const NEGATIVE: u16 = 1 << 13;
+pub const FOUND: u16 = 1 << 12;
+pub const NEGATIVE: u16 = 1 << 13;
 /// It had its turn in this plane.
-const DONE: u16 = 1 << 14;
+pub const DONE: u16 = 1 << 14;
 /// It got more bits after its first one.
 const REFINED: u16 = 1 << 15;
 
@@ -123,15 +127,24 @@ static HIGH_HIGH: [u8; 256] = zero_contexts(Kind::HighHigh);
 /// Decodes blocks, and keeps its memory for the next one.
 #[derive(Default)]
 pub struct BlockDecoder {
-    width: usize,
-    height: usize,
+    pub width: usize,
+    pub height: usize,
     /// With a border of one on each side.
-    flags: Vec<u16>,
+    pub flags: Vec<u16>,
     /// Twice the absolute values, plus one half of the last plane that is known.
-    values: Vec<u32>,
+    pub values: Vec<u32>,
 }
 
 impl BlockDecoder {
+    /// Starts a block, with all coefficients zero.
+    pub fn start(&mut self, width: usize, height: usize) {
+        (self.width, self.height) = (width, height);
+        self.flags.clear();
+        self.flags.resize((width + 2) * (height + 2), 0);
+        self.values.clear();
+        self.values.resize(width * height, 0);
+    }
+
     /// Decodes a block with so many planes, up to 31. Each segment has the number of its
     /// passes and its data.
     pub fn decode<'a>(
@@ -142,11 +155,7 @@ impl BlockDecoder {
         planes: u32,
         segments: impl Iterator<Item = (u32, &'a [u8])>,
     ) {
-        (self.width, self.height) = (width, height);
-        self.flags.clear();
-        self.flags.resize((width + 2) * (height + 2), 0);
-        self.values.clear();
-        self.values.resize(width * height, 0);
+        self.start(width, height);
         let zeros = match kind {
             Kind::LowLow | Kind::LowHigh => &LOW,
             Kind::HighLow => &HIGH_LOW,

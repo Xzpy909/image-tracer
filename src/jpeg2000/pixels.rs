@@ -2,7 +2,7 @@
 
 use super::block::BlockDecoder;
 use super::codestream::{Codestream, Component, Tile};
-use super::layout::Plane;
+use super::layout::{Block, Plane};
 use super::packet;
 use super::wavelet::{synthesize, Area, Coefficient};
 use crate::{DecodeError, Settings};
@@ -82,7 +82,7 @@ fn decode_tile(
     for (i, &component) in components.iter().enumerate() {
         planes.push(Plane::new(component, area, parameters.component(i)?, &mut room)?);
     }
-    let result = packet::read(parameters, area, &mut planes, data, tile.headers.as_deref());
+    let mut result = packet::read(parameters, area, &mut planes, data, tile.headers.as_deref());
 
     let mixes_colors = parameters.mixes_colors
         && planes.len() >= 3
@@ -96,8 +96,12 @@ fn decode_tile(
         let (coding, _, shift) = parameters.component(i)?;
         decoded.push(match (is_needed, coding.reversible) {
             (false, _) => None,
-            (true, true) => Some(Coefficients::Whole(read_plane(plane, data, shift, blocks)?)),
-            (true, false) => Some(Coefficients::Float(read_plane(plane, data, shift, blocks)?)),
+            (true, true) => {
+                Some(Coefficients::Whole(read_plane(plane, data, shift, blocks, &mut result)?))
+            }
+            (true, false) => {
+                Some(Coefficients::Float(read_plane(plane, data, shift, blocks, &mut result)?))
+            }
         });
     }
     if mixes_colors && needs_colors {
@@ -152,12 +156,14 @@ fn store<T: Copy>(to: &mut Samples, area: Area, values: &[T], convert: impl Fn(T
     }
 }
 
-/// Decodes the code-blocks of a component and puts its bands together.
+/// Decodes the code-blocks of a component and puts its bands together. Damaged ones become zero,
+/// and `result` an error.
 fn read_plane<T: Coefficient>(
     plane: &Plane,
     data: &[u8],
     shift: u32,
     decoder: &mut BlockDecoder,
+    result: &mut Result<(), DecodeError>,
 ) -> Result<Vec<T>, DecodeError> {
     let stride = plane.area.width();
     let mut out = vec![T::default(); stride * plane.area.height()];
@@ -168,7 +174,8 @@ fn read_plane<T: Coefficient>(
             for (band, part) in resolution.bands.iter().zip(&precinct.bands) {
                 for block in part.blocks.iter().filter(|block| block.passes > 0) {
                     let planes = band.planes.saturating_sub(block.empty_planes);
-                    if planes > 31 {
+                    // The numbers of the fast kind have one more bit.
+                    if planes > 31 || block.style.is_fast() && band.planes > 30 {
                         return Err(DecodeError::Unsupported("more than 31 planes of bits"));
                     }
                     if planes == 0 {
@@ -184,12 +191,22 @@ fn read_plane<T: Coefficient>(
                         }
                         ends.push(joined.len());
                     }
-                    let segments = block.segments.iter().enumerate().map(|(i, segment)| {
-                        let start = if i == 0 { 0 } else { ends[i - 1] };
-                        (segment.passes, &joined[start..ends[i]])
-                    });
                     let size = (block.area.width(), block.area.height());
-                    decoder.decode(size, band.kind, block.style, planes, segments);
+                    if block.style.is_fast() {
+                        let planes = (planes, block.empty_planes);
+                        if let Err(error) =
+                            decode_fast(decoder, block, size, planes, &joined, &ends)
+                        {
+                            decoder.start(size.0, size.1);
+                            *result = Err(error);
+                        }
+                    } else {
+                        let segments = block.segments.iter().enumerate().map(|(i, segment)| {
+                            let start = if i == 0 { 0 } else { ends[i - 1] };
+                            (segment.passes, &joined[start..ends[i]])
+                        });
+                        decoder.decode(size, band.kind, block.style, planes, segments);
+                    }
 
                     let x = band.start.0 + (block.area.x0 - band.area.x0) as usize;
                     let y = band.start.1 + (block.area.y0 - band.area.y0) as usize;
@@ -211,4 +228,44 @@ fn read_plane<T: Coefficient>(
         synthesize(&mut out, stride, &areas);
     }
     Ok(out)
+}
+
+/// Decodes a block of High-Throughput JPEG 2000. `data` has all segments, which end at `ends`.
+fn decode_fast(
+    decoder: &mut BlockDecoder,
+    block: &Block,
+    size: (usize, usize),
+    (planes, empty): (u32, u32),
+    data: &[u8],
+    ends: &[usize],
+) -> Result<(), DecodeError> {
+    // Each group of three passes starts again one plane lower. The last one with data counts.
+    let mut before = 0;
+    let mut last = None;
+    for (i, segment) in block.segments.iter().enumerate() {
+        let start = if i == 0 { 0 } else { ends[i - 1] };
+        if before % 3 == 0 && ends[i] > start {
+            last = Some((i, start, (before + segment.passes - 1) / 3));
+        }
+        before += segment.passes;
+    }
+    let Some((i, start, groups)) = last else {
+        decoder.start(size.0, size.1);
+        return Ok(());
+    };
+    let planes = planes.checked_sub(groups).filter(|&planes| planes > 0);
+    let planes = planes.ok_or(DecodeError::Invalid("number of passes"))?;
+    let first = &data[start..ends[i]];
+    let (passes, others) = match block.segments.get(i + 1) {
+        Some(segment) => (1 + segment.passes, &data[ends[i]..ends[i + 1]]),
+        None => (1, &[][..]),
+    };
+    let has_separate_stripes = block.style.has_separate_stripes();
+    decoder.decode_fast(
+        size,
+        (planes, empty + groups),
+        passes,
+        (first, others),
+        has_separate_stripes,
+    )
 }
