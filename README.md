@@ -19,6 +19,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | BMP | All versions of the Windows and OS/2 headers, 1 to 32 bits per pixel, any color masks, run lengths, alpha, ICC profiles |
 | ICO, CUR | All images in a file, with 1 to 32 bits per pixel, their masks and alpha, and the hotspots of cursors. PNG files inside are handed out for png-tracer |
 | TGA | Palettes, colors and gray with 8 to 32 bits, run lengths, alpha, any order of the pixels |
+| JPEG 2000 | JP2 files and codestreams (J2K), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
 | TIFF | TIFF and BigTIFF with all pages, strips and tiles, 1 to 32 bits or floating point, gray, RGB, palettes, CMYK, YCbCr, alpha, any orientation, ICC profiles. Not compressed, or with LZW, Deflate, PackBits or fax (CCITT). JPEG inside is handed out for jpeg-tracer |
 
@@ -70,6 +71,8 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   are very rare, and give the error `Unsupported`.
 - ICO and CUR: `decode` gives the error `Unsupported` if the largest image is a PNG file. Pixels of cursors that invert
   what is below them become transparent.
+- JPEG 2000: High-Throughput JPEG 2000 (JPH) and Lab colors give the error `Unsupported`. Smaller components are enlarged
+  without smoothing. CMYK becomes RGB with a simple formula. Of JPX files, only the first image is read.
 - TGA: Huffman compression, which hardly any file has.
 - TIFF: `decode` gives the error `Unsupported` for JPEG, but `TiffFile::parts` and `TiffFile::jpeg_tables` have what
   jpeg-tracer needs. Other compressions (Zstandard, LZMA, WebP, JPEG 2000), Lab and LogLuv colors, and samples of
@@ -88,6 +91,9 @@ TGA files of the first version have nothing in them that says what they are. The
   and a browser, have the same pixels as in ImageMagick and Pillow. So do 19 that these two programs made. Icons that
   leave out the mask and give only the height of the image are read in full, as in browsers, while both programs cut
   them in half.
+- JPEG 2000: about 30 real files, most from the tests of Pillow and glymur, were compared with OpenJPEG 2.5.4. Files
+  without loss have the same samples, and files with loss differ by rounding. So do about 1,200 random ones that OpenJPEG
+  wrote, with all options that it has for tiles, precincts, code-blocks and the order of the packets.
 - TGA: 25 real files, with the 10 official ones among them, have the same colors as in FFmpeg 6.1, except for rounding
   with 15 and 16 bits. So do about 220 random ones. The exceptions are files with 15 bits that are stored from right to
   left, which FFmpeg does not turn around. Whether there is alpha differs, as FFmpeg does not read what version 2 of the
