@@ -1,7 +1,7 @@
 //! The decoder for all formats.
 
 use crate::{
-    bmp, farbfeld, hdr, ico, jpeg2000, pcx, pnm, qoi, sgi, sun, tga, tiff, DecodeError, Image,
+    bmp, farbfeld, hdr, ico, jpeg2000, pcx, pnm, psd, qoi, sgi, sun, tga, tiff, DecodeError, Image,
     Settings,
 };
 
@@ -23,6 +23,8 @@ pub enum Format {
     Pcx,
     /// PBM, PGM, PPM, PAM and PFM, see [`pnm`].
     Pnm,
+    /// PSD and PSB, see [`psd`].
+    Psd,
     /// QOI, see [`qoi`].
     Qoi,
     /// The images of Silicon Graphics, see [`sgi`].
@@ -57,6 +59,8 @@ impl Format {
             Some(Format::Farbfeld)
         } else if hdr::is_hdr(file) {
             Some(Format::Hdr)
+        } else if psd::is_psd(file) {
+            Some(Format::Psd)
         } else if qoi::is_qoi(file) {
             Some(Format::Qoi)
         } else if sgi::is_sgi(file) {
@@ -83,6 +87,7 @@ impl Format {
             "jp2" | "jpx" | "jpf" | "j2k" | "j2c" | "jpc" => Format::Jpeg2000,
             "pcx" | "pcc" | "dcx" => Format::Pcx,
             "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" => Format::Pnm,
+            "psd" | "psb" => Format::Psd,
             "qoi" => Format::Qoi,
             "sgi" | "rgb" | "rgba" | "bw" | "int" | "inta" => Format::Sgi,
             "ras" | "sun" | "im1" | "im8" | "im24" | "im32" => Format::Sun,
@@ -163,6 +168,7 @@ impl<'a> Decoder<'a> {
             Format::Farbfeld => decode!(farbfeld),
             Format::Hdr => decode!(hdr),
             Format::Pcx => decode!(pcx),
+            Format::Psd => decode!(psd),
             Format::Qoi => decode!(qoi),
             Format::Sgi => decode!(sgi),
             Format::Sun => decode!(sun),

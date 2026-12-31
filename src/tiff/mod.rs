@@ -15,10 +15,10 @@
 //! [`TiffFile::parts`] and [`TiffFile::jpeg_tables`] hand out what such a decoder needs.
 
 mod colors;
-mod compression;
+pub(crate) mod compression;
 mod directory;
 mod fax;
-mod flate;
+pub(crate) mod flate;
 mod layout;
 mod samples;
 
