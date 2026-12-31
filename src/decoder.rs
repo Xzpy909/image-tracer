@@ -1,8 +1,8 @@
 //! The decoder for all formats.
 
 use crate::{
-    bmp, dds, farbfeld, hdr, ico, jpeg2000, pcx, pnm, psd, qoi, sgi, sun, tga, tiff, DecodeError,
-    Image, Settings,
+    bmp, dds, exr, farbfeld, hdr, ico, jpeg2000, pcx, pnm, psd, qoi, sgi, sun, tga, tiff,
+    DecodeError, Image, Settings,
 };
 
 /// The formats that can be decoded.
@@ -13,6 +13,8 @@ pub enum Format {
     Bmp,
     /// DDS, see [`dds`].
     Dds,
+    /// OpenEXR, see [`exr`].
+    Exr,
     /// Farbfeld, see [`farbfeld`].
     Farbfeld,
     /// The HDR format of Radiance, see [`hdr`].
@@ -59,6 +61,8 @@ impl Format {
             Some(Format::Tiff)
         } else if dds::is_dds(file) {
             Some(Format::Dds)
+        } else if exr::is_exr(file) {
+            Some(Format::Exr)
         } else if farbfeld::is_farbfeld(file) {
             Some(Format::Farbfeld)
         } else if hdr::is_hdr(file) {
@@ -86,6 +90,7 @@ impl Format {
         Some(match extension.to_ascii_lowercase().as_str() {
             "bmp" | "dib" | "rle" => Format::Bmp,
             "dds" => Format::Dds,
+            "exr" => Format::Exr,
             "ff" => Format::Farbfeld,
             "hdr" | "pic" | "rgbe" => Format::Hdr,
             "ico" | "cur" => Format::Ico,
@@ -158,8 +163,9 @@ impl<'a> Decoder<'a> {
     }
 
     /// Decodes the image. Of an icon or a cursor, this is the
-    /// [largest](ico::IcoFile::largest), and of a TIFF file the
-    /// [main page](tiff::TiffFile::main_page).
+    /// [largest](ico::IcoFile::largest), of a TIFF file the
+    /// [main page](tiff::TiffFile::main_page), and of an OpenEXR file the
+    /// [main part](exr::ExrFile::main_part).
     pub fn decode(&self) -> Result<Image, DecodeError> {
         let Settings { max_bytes, tolerant } = self.settings;
         let file = self.file;
@@ -171,6 +177,10 @@ impl<'a> Decoder<'a> {
         match self.format.ok_or(DecodeError::UnknownFormat)? {
             Format::Bmp => decode!(bmp),
             Format::Dds => decode!(dds),
+            Format::Exr => {
+                let file = exr::ExrFile::new(file)?.max_bytes(max_bytes).tolerant(tolerant);
+                file.decode(file.main_part())
+            }
             Format::Farbfeld => decode!(farbfeld),
             Format::Hdr => decode!(hdr),
             Format::Pcx => decode!(pcx),

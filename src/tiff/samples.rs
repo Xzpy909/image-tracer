@@ -2,7 +2,7 @@
 
 use super::directory::number;
 use super::SampleFormat;
-use crate::float::small_float;
+use crate::float::{half, small_float};
 
 /// How a sample is stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +138,7 @@ impl Sample for f32 {
         out.extend(row.chunks_exact(bits / 8).map(|bytes| {
             let number = number(bytes, little_endian);
             match bits {
-                16 => small_float(number as u32, 5, 10),
+                16 => half(number as u16),
                 24 => small_float(number as u32, 7, 16),
                 32 => f32::from_bits(number as u32),
                 _ => f64::from_bits(number) as f32,
