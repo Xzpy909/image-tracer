@@ -1,6 +1,9 @@
 //! The decoder for all formats.
 
-use crate::{bmp, ico, jpeg2000, pnm, tga, tiff, DecodeError, Image, Settings};
+use crate::{
+    bmp, farbfeld, hdr, ico, jpeg2000, pcx, pnm, qoi, sgi, sun, tga, tiff, DecodeError, Image,
+    Settings,
+};
 
 /// The formats that can be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -8,12 +11,24 @@ use crate::{bmp, ico, jpeg2000, pnm, tga, tiff, DecodeError, Image, Settings};
 pub enum Format {
     /// BMP, see [`bmp`].
     Bmp,
+    /// Farbfeld, see [`farbfeld`].
+    Farbfeld,
+    /// The HDR format of Radiance, see [`hdr`].
+    Hdr,
     /// Icons (ICO) and cursors (CUR), see [`ico`].
     Ico,
     /// JPEG 2000, see [`jpeg2000`].
     Jpeg2000,
+    /// PCX and DCX, see [`pcx`].
+    Pcx,
     /// PBM, PGM, PPM, PAM and PFM, see [`pnm`].
     Pnm,
+    /// QOI, see [`qoi`].
+    Qoi,
+    /// The images of Silicon Graphics, see [`sgi`].
+    Sgi,
+    /// Sun Raster, see [`sun`].
+    Sun,
     /// TGA, see [`tga`].
     Tga,
     /// TIFF and BigTIFF, see [`tiff`].
@@ -26,8 +41,8 @@ impl Format {
     /// Older TGA files cannot be recognized, because nothing in them says what
     /// they are. For those, use [`from_extension`](Self::from_extension).
     pub fn detect(file: &[u8]) -> Option<Format> {
-        // TGA comes last, because its mark is at the end of a file, where any other
-        // file could have it too.
+        // TGA comes late, because its mark is at the end of a file, where any other file
+        // could have it too. The mark of PCX is only a few bits.
         if bmp::is_bmp(file) {
             Some(Format::Bmp)
         } else if ico::is_ico(file) {
@@ -38,8 +53,20 @@ impl Format {
             Some(Format::Pnm)
         } else if tiff::is_tiff(file) {
             Some(Format::Tiff)
+        } else if farbfeld::is_farbfeld(file) {
+            Some(Format::Farbfeld)
+        } else if hdr::is_hdr(file) {
+            Some(Format::Hdr)
+        } else if qoi::is_qoi(file) {
+            Some(Format::Qoi)
+        } else if sgi::is_sgi(file) {
+            Some(Format::Sgi)
+        } else if sun::is_sun(file) {
+            Some(Format::Sun)
         } else if tga::has_footer(file) {
             Some(Format::Tga)
+        } else if pcx::is_pcx(file) {
+            Some(Format::Pcx)
         } else {
             None
         }
@@ -50,9 +77,15 @@ impl Format {
     pub fn from_extension(extension: &str) -> Option<Format> {
         Some(match extension.to_ascii_lowercase().as_str() {
             "bmp" | "dib" | "rle" => Format::Bmp,
+            "ff" => Format::Farbfeld,
+            "hdr" | "pic" | "rgbe" => Format::Hdr,
             "ico" | "cur" => Format::Ico,
             "jp2" | "jpx" | "jpf" | "j2k" | "j2c" | "jpc" => Format::Jpeg2000,
+            "pcx" | "pcc" | "dcx" => Format::Pcx,
             "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" => Format::Pnm,
+            "qoi" => Format::Qoi,
+            "sgi" | "rgb" | "rgba" | "bw" | "int" | "inta" => Format::Sgi,
+            "ras" | "sun" | "im1" | "im8" | "im24" | "im32" => Format::Sun,
             "tga" | "icb" | "vda" | "vst" => Format::Tga,
             "tif" | "tiff" => Format::Tiff,
             _ => return None,
@@ -120,17 +153,26 @@ impl<'a> Decoder<'a> {
     pub fn decode(&self) -> Result<Image, DecodeError> {
         let Settings { max_bytes, tolerant } = self.settings;
         let file = self.file;
+        macro_rules! decode {
+            ($format:ident) => {
+                $format::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode()
+            };
+        }
         match self.format.ok_or(DecodeError::UnknownFormat)? {
-            Format::Bmp => bmp::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
+            Format::Bmp => decode!(bmp),
+            Format::Farbfeld => decode!(farbfeld),
+            Format::Hdr => decode!(hdr),
+            Format::Pcx => decode!(pcx),
+            Format::Qoi => decode!(qoi),
+            Format::Sgi => decode!(sgi),
+            Format::Sun => decode!(sun),
             Format::Ico => {
                 let file = ico::IcoFile::new(file)?.max_bytes(max_bytes).tolerant(tolerant);
                 file.decode(file.largest())
             }
-            Format::Jpeg2000 => {
-                jpeg2000::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode()
-            }
-            Format::Pnm => pnm::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
-            Format::Tga => tga::Decoder::new(file).max_bytes(max_bytes).tolerant(tolerant).decode(),
+            Format::Jpeg2000 => decode!(jpeg2000),
+            Format::Pnm => decode!(pnm),
+            Format::Tga => decode!(tga),
             Format::Tiff => {
                 let file = tiff::TiffFile::new(file)?.max_bytes(max_bytes).tolerant(tolerant);
                 file.decode(file.main_page())
