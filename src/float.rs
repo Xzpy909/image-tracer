@@ -17,5 +17,27 @@ pub(crate) fn small_float(bits: u32, exponent: u32, fraction: u32) -> f32 {
 
 /// A number with half precision.
 pub(crate) fn half(bits: u16) -> f32 {
-    small_float(bits as u32, 5, 10)
+    let sign = (bits as u32 >> 15) << 31;
+    let rest = (bits as u32 & 0x7FFF) << 13;
+    let value = match bits >> 10 & 31 {
+        // Too small for an exponent of its own.
+        0 => ((bits & 0x3FF) as f32 / 16_777_216.0).to_bits(),
+        // Infinite or not a number.
+        31 => rest | 255 << 23,
+        _ => rest + (112 << 23),
+    };
+    f32::from_bits(sign | value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{half, small_float};
+
+    #[test]
+    fn all_halves() {
+        for bits in 0..=u16::MAX {
+            let (a, b) = (half(bits), small_float(bits as u32, 5, 10));
+            assert!(a == b || a.is_nan() && b.is_nan(), "{bits:#X}");
+        }
+    }
 }

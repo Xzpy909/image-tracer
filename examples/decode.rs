@@ -1,5 +1,5 @@
 //! Decodes an image to a PAM file, or to a PFM file if it has floating point
-//! samples. Icons and cursors give their largest image.
+//! samples, which leaves out alpha. Icons and cursors give their largest image.
 //!
 //! `cargo run --release --example decode -- input.tga output.pam`
 
@@ -44,10 +44,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             out.extend(samples.iter().flat_map(|sample| sample.to_be_bytes()));
         }
         Samples::F32(samples) => {
-            let mark = if image.channels == Channels::Gray { "Pf" } else { "PF" };
+            let count = image.channels.count();
+            let colors = count - image.channels.has_alpha() as usize;
+            let mark = if colors == 1 { "Pf" } else { "PF" };
             out = format!("{mark}\n{width} {height}\n-1.0\n").into_bytes();
-            for row in samples.chunks(width as usize * image.channels.count()).rev() {
-                out.extend(row.iter().flat_map(|sample| sample.to_le_bytes()));
+            for row in samples.chunks(width as usize * count).rev() {
+                let samples = row.chunks(count).flat_map(|pixel| &pixel[..colors]);
+                out.extend(samples.flat_map(|sample| sample.to_le_bytes()));
             }
         }
         _ => return Err("these samples cannot be written yet".into()),

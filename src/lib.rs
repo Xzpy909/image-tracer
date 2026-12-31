@@ -12,6 +12,7 @@
 //!
 //! - [`bmp`] for BMP, with an encoder
 //! - [`dds`] for DDS, the textures of games
+//! - [`exr`] for OpenEXR, with all parts
 //! - [`farbfeld`] for farbfeld
 //! - [`hdr`] for the HDR format of Radiance
 //! - [`ico`] for ICO and CUR, the icons and cursors of Windows
@@ -28,7 +29,7 @@
 //! All of them give an [`Image`]. Their decoders work the same way: `read_info`
 //! describes the file without decoding it, `max_bytes` limits the size of an
 //! image, and `tolerant` gets what can be got from damaged files. Files with
-//! several images, such as icons and TIFF, have a type for the file instead.
+//! several images, such as icons, TIFF and OpenEXR, have a type for the file instead.
 //!
 //! Damaged files give a [`DecodeError`], and never a panic. Pixels are never color
 //! managed.
@@ -69,6 +70,7 @@ macro_rules! decoder {
 
 pub mod bmp;
 pub mod dds;
+pub mod exr;
 pub mod farbfeld;
 pub mod hdr;
 pub mod ico;
