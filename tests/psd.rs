@@ -2,7 +2,7 @@
 
 mod common;
 
-use image_tracer::psd::{Color, Decoder};
+use image_tracer::psd::{Color, Decoder, LayerKind, PsdFile};
 use image_tracer::{Channels, DecodeError, Format, Image, Samples};
 
 struct Psd<'a> {
@@ -196,4 +196,163 @@ fn damage() {
             common::check(decoder.decode(), decoder.clone().tolerant(true).decode());
         });
     }
+}
+
+/// A layer with an area (top, left, bottom, right), and channels with their numbers.
+struct Layer<'a> {
+    area: [i32; 4],
+    channels: &'a [(i16, &'a [u8])],
+    /// Opacity, clipping and flags.
+    settings: [u8; 3],
+    mask: &'a [u8],
+    name: &'a str,
+    blocks: &'a [u8],
+}
+
+const LAYER: Layer = Layer {
+    area: [-1, 4, 0, 6],
+    channels: &[],
+    settings: [255, 0, 0],
+    mask: &[],
+    name: "Whiplash",
+    blocks: &[],
+};
+
+/// Puts the number and the data of layers together.
+fn layers(layers: &[Layer], is_large: bool) -> Vec<u8> {
+    let mut out = (layers.len() as u16).to_be_bytes().to_vec();
+    let mut pixels: Vec<u8> = Vec::new();
+    for layer in layers {
+        out.extend(layer.area.iter().flat_map(|edge| edge.to_be_bytes()));
+        out.extend((layer.channels.len() as u16).to_be_bytes());
+        for (id, data) in layer.channels {
+            out.extend(id.to_be_bytes());
+            out.extend([0; 4].iter().take(4 * is_large as usize));
+            out.extend((data.len() as u32).to_be_bytes());
+            pixels.extend(*data);
+        }
+        out.extend(b"8BIMnorm");
+        out.extend(layer.settings);
+        out.push(0);
+        let mut name = vec![layer.name.len() as u8];
+        name.extend(layer.name.bytes());
+        name.resize(name.len().next_multiple_of(4), 0);
+        out.extend(((8 + layer.mask.len() + name.len() + layer.blocks.len()) as u32).to_be_bytes());
+        out.extend((layer.mask.len() as u32).to_be_bytes());
+        out.extend(layer.mask);
+        out.extend([0; 4]);
+        out.extend(name);
+        out.extend(layer.blocks);
+    }
+    out.extend(pixels);
+    out
+}
+
+/// Puts layers into the section of a file.
+fn section(contents: &[u8], is_large: bool) -> Vec<u8> {
+    let mut out = vec![0; 4 * is_large as usize];
+    out.extend((contents.len() as u32).to_be_bytes());
+    out.extend(contents);
+    out
+}
+
+#[test]
+fn single_layers() {
+    for is_large in [false, true] {
+        // A mask of one pixel at 5, -1, which is turned off.
+        let mask = [&[255; 4][..], &[0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 255, 2, 0, 0]].concat();
+        let runs: &[u8] =
+            if is_large { &[0, 1, 0, 0, 0, 2, 255, 9] } else { &[0, 1, 0, 2, 255, 9] };
+        let contents = layers(
+            &[
+                Layer { area: [0; 4], blocks: b"8BIMlsct\0\0\0\x04\0\0\0\x03", ..LAYER },
+                Layer {
+                    // Alpha comes first, as Photoshop writes it.
+                    channels: &[
+                        (-1, &[0, 0, 7, 8]),
+                        (0, &[0, 0, 1, 2]),
+                        (1, runs),
+                        (2, &[0, 0, 5, 6]),
+                        (-2, &[0, 0, 77]),
+                    ],
+                    settings: [128, 1, 2],
+                    mask: &mask,
+                    blocks: b"8BIMluni\0\0\0\x08\0\0\0\x02\0M\x01\x4D",
+                    ..LAYER
+                },
+                Layer {
+                    area: [0; 4],
+                    name: "Calypso",
+                    blocks: b"8BIMlsct\0\0\0\x0C\0\0\0\x018BIMpass",
+                    ..LAYER
+                },
+                Layer { channels: &[(0, &[0, 0, 1, 2]), (2, &[0, 0, 1, 2])], ..LAYER },
+            ],
+            is_large,
+        );
+        let layers = section(&contents, is_large);
+        let file = Psd { is_large, layers: &layers, pixels: &[0; 8], ..PSD }.build();
+        let psd = PsdFile::new(&file).unwrap();
+        let [end, layer, group, broken] = psd.layers() else { panic!("{:?}", psd.layers()) };
+
+        assert_eq!((end.kind, group.kind), (LayerKind::GroupEnd, LayerKind::Group));
+        assert_eq!((&*group.name, &group.blend_mode), ("Calypso", b"pass"));
+        assert_eq!((&*layer.name, &*broken.name), ("M\u{14D}", "Whiplash"));
+        assert_eq!((layer.kind, &layer.blend_mode), (LayerKind::Layer, b"norm"));
+        assert_eq!((layer.x, layer.y, layer.width, layer.height), (4, -1, 2, 1));
+        assert_eq!((layer.opacity, layer.is_visible, layer.is_clipped), (128, false, true));
+        assert_eq!((broken.opacity, broken.is_visible, broken.is_clipped), (255, true, false));
+        let mask = layer.mask.unwrap();
+        assert_eq!((mask.x, mask.y, mask.width, mask.height), (5, -1, 1, 1));
+        assert_eq!((mask.outside, mask.is_enabled), (255, false));
+
+        let image = psd.decode_layer(1).unwrap();
+        assert_eq!((image.width, image.height, image.channels), (2, 1, Channels::Rgba));
+        assert_eq!(image.samples, Samples::U8(vec![1, 9, 5, 7, 2, 9, 6, 8]));
+        let mask = psd.decode_mask(1).unwrap().unwrap();
+        assert_eq!((mask.channels, mask.samples), (Channels::Gray, Samples::U8(vec![77])));
+        assert_eq!(psd.decode_mask(0), Ok(None));
+        assert_eq!(psd.decode_layer(0), Err(DecodeError::Unsupported("layers without pixels")));
+        assert_eq!(psd.decode_layer(3), Err(DecodeError::Invalid("missing channel")));
+        assert_eq!(psd.decode_layer(4), Err(DecodeError::Invalid("no such layer")));
+        assert!(psd.max_bytes(7).decode_layer(1).is_err());
+    }
+}
+
+#[test]
+fn deep_layers() {
+    // Files with 16 bits have the layers after an empty section.
+    let contents = layers(&[Layer { channels: &[(0, &[0, 0, 1, 2, 3, 4])], ..LAYER }], false);
+    let mut data = vec![0; 8];
+    data.extend(b"8BIMLr16");
+    data.extend(section(&contents, false));
+    let gray = Psd { channels: 1, color: 1, bits: 16, pixels: &[0; 6], ..PSD };
+    let file = Psd { layers: &data, ..gray }.build();
+    let image = PsdFile::new(&file).unwrap().decode_layer(0).unwrap();
+    assert_eq!((image.channels, image.samples), (Channels::Gray, Samples::U16(vec![258, 772])));
+    // No layers at all.
+    assert!(PsdFile::new(&gray.build()).unwrap().layers().is_empty());
+}
+
+#[test]
+fn damaged_layers() {
+    let mask = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0];
+    let channels: &[(i16, &[u8])] =
+        &[(0, &[0, 1, 0, 2, 255, 9]), (-1, &[0, 0, 7, 8]), (-2, &[0, 0, 1])];
+    let blocks = b"8BIMluni\0\0\0\x08\0\0\0\x02\0M\x01\x4D8BIMlsct\0\0\0\x04\0\0\0\0";
+    let contents = layers(&[Layer { channels, mask: &mask, blocks, ..LAYER }], false);
+    let layers = section(&contents, false);
+    let file = Psd { channels: 1, color: 1, layers: &layers, pixels: &[0; 4], ..PSD }.build();
+    common::damage(&file, |file| {
+        let open = || PsdFile::new(file).map(|psd| psd.max_bytes(1 << 16));
+        let (Ok(strict), Ok(tolerant)) = (open(), open()) else { return };
+        let tolerant = tolerant.tolerant(true);
+        for i in 0..strict.layers().len().min(4) {
+            common::check(strict.decode_layer(i), tolerant.decode_layer(i));
+            if strict.layers()[i].mask.is_some_and(|mask| mask.width > 0 && mask.height > 0) {
+                let decode = |psd: &PsdFile| psd.decode_mask(i).map(Option::unwrap);
+                common::check(decode(&strict), decode(&tolerant));
+            }
+        }
+    });
 }

@@ -1,7 +1,12 @@
 //! PSD and PSB, the files of Photoshop.
 //!
-//! This decodes the merged image, which shows all layers together. Photoshop leaves it out
-//! if the option for compatibility is off, see [`Info::has_merged_image`].
+//! [`Decoder`] decodes the merged image, which shows all layers together. Photoshop leaves it
+//! out if the option for compatibility is off, see [`Info::has_merged_image`]. [`PsdFile`]
+//! decodes single layers.
+
+mod layers;
+
+pub use layers::{Layer, LayerKind, Mask, PsdFile};
 
 use crate::tiff::{compression::pack_bits, flate};
 use crate::{Channels, DecodeError, Image, Samples, Settings};
@@ -66,11 +71,13 @@ struct Header<'a> {
     is_large: bool,
     palette: &'a [u8],
     transparent_index: Option<u16>,
+    layers: Reader<'a>,
     compression: u16,
     pixels: &'a [u8],
 }
 
 /// Reads numbers from the start of a slice.
+#[derive(Clone, Copy)]
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -135,6 +142,7 @@ impl Decoder<'_> {
         }
         let (stored, damaged) = read_channels(&header, stored_channels, &self.settings)?;
 
+        let pixels = info.width as usize * info.height as usize;
         let samples = match (info.color, bits) {
             (Color::Bitmap, _) => {
                 let mut out = Vec::with_capacity(count);
@@ -156,9 +164,11 @@ impl Decoder<'_> {
                 }
                 Samples::U8(out)
             }
-            (_, 8) => Samples::U8(arrange(&stored, info, |[sample]: [u8; 1]| sample)),
-            (_, 16) => Samples::U16(arrange(&stored, info, u16::from_be_bytes)),
-            _ => Samples::F32(arrange(&stored, info, f32::from_be_bytes)),
+            (_, 8) => {
+                Samples::U8(arrange(&stored, pixels, (colors, true), |[sample]: [u8; 1]| sample))
+            }
+            (_, 16) => Samples::U16(arrange(&stored, pixels, (colors, true), u16::from_be_bytes)),
+            _ => Samples::F32(arrange(&stored, pixels, (colors, true), f32::from_be_bytes)),
         };
         let image = Image::new(info.width, info.height, channels, samples);
         // A profile for CMYK does not describe the RGB made from it.
@@ -249,7 +259,8 @@ fn read_header(file: &[u8]) -> Result<Header<'_>, DecodeError> {
         dpi,
         icc_profile,
     };
-    Ok(Header { info, is_large, palette, transparent_index, compression, pixels: data.0 })
+    let pixels = data.0;
+    Ok(Header { info, is_large, palette, transparent_index, layers, compression, pixels })
 }
 
 /// Reads the number of a resource and its data, or `None` at the end.
@@ -280,36 +291,55 @@ fn has_transparency(mut data: Reader, is_large: bool) -> Result<bool, DecodeErro
     }
     // Files with more than 8 bits have the layers in one of the parts that follow.
     data.section(false)?;
-    while !data.0.is_empty() {
-        let [_, _, _, _, key @ ..]: [u8; 8] = data.array()?;
-        let is_long = is_large
-            && matches!(
-                &key,
-                b"LMsk"
-                    | b"Lr16"
-                    | b"Lr32"
-                    | b"Layr"
-                    | b"Mt16"
-                    | b"Mt32"
-                    | b"Mtrn"
-                    | b"Alph"
-                    | b"FMsk"
-                    | b"lnk2"
-                    | b"FEid"
-                    | b"FXid"
-                    | b"PxSD"
-            );
-        let contents = data.section(is_long)?;
-        match &key {
-            b"Mt16" | b"Mt32" | b"Mtrn" => return Ok(true),
-            b"Lr16" | b"Lr32" | b"Layr" => return is_negative(contents),
+    for block in blocks(data, is_large) {
+        match block? {
+            (b"Mt16" | b"Mt32" | b"Mtrn", _) => return Ok(true),
+            (b"Lr16" | b"Lr32" | b"Layr", contents) => return is_negative(contents),
             _ => {}
         }
-        // The length is rounded up to a multiple of four, which not all programs count.
-        let padding = data.0.iter().take(3).take_while(|&&byte| byte == 0).count();
-        data.take(padding)?;
     }
     Ok(false)
+}
+
+type Block<'a> = Result<(&'a [u8; 4], Reader<'a>), DecodeError>;
+
+/// Splits data into parts that have a name. The last one is an error if the data is damaged.
+fn blocks(mut data: Reader<'_>, is_large: bool) -> impl Iterator<Item = Block<'_>> {
+    std::iter::from_fn(move || {
+        if data.0.is_empty() {
+            return None;
+        }
+        let mut read = || {
+            let key = data.take(8)?.last_chunk::<4>().ok_or(DecodeError::Truncated)?;
+            let is_long = is_large
+                && matches!(
+                    key,
+                    b"LMsk"
+                        | b"Lr16"
+                        | b"Lr32"
+                        | b"Layr"
+                        | b"Mt16"
+                        | b"Mt32"
+                        | b"Mtrn"
+                        | b"Alph"
+                        | b"FMsk"
+                        | b"lnk2"
+                        | b"FEid"
+                        | b"FXid"
+                        | b"PxSD"
+                );
+            let contents = data.section(is_long)?;
+            // The length is rounded up to a multiple of four, which not all programs count.
+            let padding = data.0.iter().take(3).take_while(|&&byte| byte == 0).count();
+            data.take(padding)?;
+            Ok((key, contents))
+        };
+        let block = read();
+        if block.is_err() {
+            data.0 = &[];
+        }
+        Some(block)
+    })
 }
 
 /// Returns the first channels, one after the other, and whether some of it is missing.
@@ -321,29 +351,47 @@ fn read_channels(
     let info = &header.info;
     let (width, height) = (info.width as usize, info.height as usize);
     let bits = info.bits_per_sample as usize;
-    let row_length = (width * bits).div_ceil(8);
-    let length = row_length * height * channels;
-    let mut data = Reader(header.pixels);
+    decompress(
+        Reader(header.pixels),
+        header.compression,
+        ((width * bits).div_ceil(8), bits),
+        (height * channels, height * info.channels as usize),
+        header.is_large,
+        settings,
+    )
+}
+
+/// Decompresses rows, and tells whether some of them are missing. `stored_rows` counts those
+/// that are not needed too.
+fn decompress(
+    mut data: Reader,
+    compression: u16,
+    (row_length, bits): (usize, usize),
+    (rows, stored_rows): (usize, usize),
+    is_large: bool,
+    settings: &Settings,
+) -> Result<(Vec<u8>, bool), DecodeError> {
+    let length = row_length * rows;
 
     // Two bytes stand for up to 128, and with Deflate for up to about 2000.
-    let smallest = match header.compression {
+    let smallest = match compression {
         0 => length,
-        1 => height * info.channels as usize * 2,
+        1 => stored_rows * 2,
         _ => length / 1100,
     };
     let is_short = data.0.len() < smallest;
     settings.check(if is_short { Err(DecodeError::Truncated) } else { Ok(()) })?;
 
-    let (mut out, is_complete) = match header.compression {
+    let (mut out, is_complete) = match compression {
         0 => (data.0[..length.min(data.0.len())].to_vec(), !is_short),
         1 => {
             // The lengths of the rows of all channels come first.
-            let size = if header.is_large { 4 } else { 2 };
-            let table_length = height * info.channels as usize * size;
+            let size = if is_large { 4 } else { 2 };
+            let table_length = stored_rows * size;
             let table = data.take(table_length.min(data.0.len()))?;
             let mut out = Vec::with_capacity(length);
             let mut is_complete = true;
-            for entry in table.chunks_exact(size).take(height * channels) {
+            for entry in table.chunks_exact(size).take(rows) {
                 let stored = entry.iter().fold(0, |sum, &byte| sum << 8 | byte as usize);
                 let row = data.take(stored.min(data.0.len()))?;
                 let end = out.len() + row_length;
@@ -357,7 +405,7 @@ fn read_channels(
         2 | 3 => {
             let mut out = flate::decode(data.0, length);
             let is_complete = out.len() == length;
-            if header.compression == 3 {
+            if compression == 3 {
                 out.chunks_mut(row_length).for_each(|row| revert_prediction(row, bits));
             }
             (out, is_complete)
@@ -394,24 +442,25 @@ fn revert_prediction(row: &mut [u8], bits: usize) {
     }
 }
 
-/// Makes pixels from gray, RGB or CMYK, and alpha.
+/// Makes pixels from gray, RGB or CMYK, by the number of `colors`, and alpha if there is more.
+/// `is_on_white` tells whether transparent colors were put on white, which this reverts.
 fn arrange<T: Sample, const N: usize>(
     stored: &[u8],
-    info: &Info,
+    pixels: usize,
+    (colors, is_on_white): (usize, bool),
     convert: impl Fn([u8; N]) -> T,
 ) -> Vec<T> {
-    let pixels = info.width as usize * info.height as usize;
     let stored = stored.as_chunks().0;
     let channels = stored.len() / pixels;
-    let is_cmyk = info.color == Color::Cmyk;
+    let is_cmyk = colors == 4;
     let mut out = Vec::with_capacity(pixels * (channels - is_cmyk as usize));
     let mut pixel = [T::MAX; 5];
     for i in 0..pixels {
         for (channel, sample) in pixel[..channels].iter_mut().enumerate() {
             *sample = convert(stored[channel * pixels + i]);
         }
-        let (colors, alpha) = pixel[..channels].split_at_mut(channels - info.has_alpha as usize);
-        if let ([alpha], false) = (&*alpha, is_cmyk) {
+        let (colors, alpha) = pixel[..channels].split_at_mut(colors);
+        if let ([alpha], true) = (&*alpha, is_on_white && !is_cmyk) {
             colors.iter_mut().for_each(|color| *color = color.without_white(*alpha));
         }
         if let ([c, m, y, k], true) = (&*colors, is_cmyk) {

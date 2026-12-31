@@ -19,7 +19,7 @@
 //! - [`jpeg2000`] for JPEG 2000: JP2 files and codestreams
 //! - [`pcx`] for PCX and DCX
 //! - [`pnm`] for PBM, PGM, PPM, PAM and PFM
-//! - [`psd`] for PSD and PSB, the files of Photoshop
+//! - [`psd`] for PSD and PSB, the files of Photoshop, with all layers
 //! - [`qoi`] for QOI
 //! - [`sgi`] for the images of Silicon Graphics
 //! - [`sun`] for Sun Raster
@@ -29,7 +29,8 @@
 //! All of them give an [`Image`]. Their decoders work the same way: `read_info`
 //! describes the file without decoding it, `max_bytes` limits the size of an
 //! image, and `tolerant` gets what can be got from damaged files. Files with
-//! several images, such as icons, TIFF and OpenEXR, have a type for the file instead.
+//! several images, such as icons, TIFF, OpenEXR and PSD, have a type for the file
+//! instead.
 //!
 //! Damaged files give a [`DecodeError`], and never a panic. Pixels are never color
 //! managed.

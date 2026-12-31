@@ -26,7 +26,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | OpenEXR | Lines and tiles, all parts and layers, half, float and whole numbers, luminance and chroma, alpha. Not compressed, or with RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA or DWAB |
 | PCX, DCX | 1 to 8 bits per plane, up to 4 planes, palettes, gray, RGB, alpha, all images of a DCX file |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
-| PSD, PSB | The merged image: 1 to 16 bits or floating point, gray, RGB, palettes, CMYK, duotone, alpha, ICC profiles. Not compressed, or with run lengths or Deflate |
+| PSD, PSB | The merged image, and single layers with their masks: 1 to 16 bits or floating point, gray, RGB, palettes, CMYK, duotone, alpha, ICC profiles. Not compressed, or with run lengths or Deflate |
 | QOI | Everything |
 | SGI | Gray and RGB with 8 or 16 bits, alpha, run lengths |
 | Sun Raster | 1 to 32 bits per pixel, palettes, run lengths |
@@ -45,7 +45,7 @@ Damaged files give an error, and never a panic. `tolerant(true)` gets what can b
 Each format has a module of its own, which tells more about a file:
 
 ```rust
-use image_tracer::{bmp, ico::IcoFile, tga, tiff::TiffFile};
+use image_tracer::{bmp, ico::IcoFile, psd::PsdFile, tga, tiff::TiffFile};
 
 // Size, bits per pixel, palette and more, without the pixels.
 let info = tga::Decoder::new(&file).read_info()?;
@@ -63,6 +63,13 @@ if let Some(png) = entry.png() {
 let tiff = TiffFile::new(&file)?;
 for page in 0..tiff.page_count() {
     let image = tiff.decode(page)?;
+}
+
+// The layers of a Photoshop file, from the bottom to the top.
+let psd = PsdFile::new(&file)?;
+for (i, layer) in psd.layers().iter().enumerate().filter(|(_, layer)| layer.width > 0) {
+    // This belongs at `layer.x`, `layer.y`.
+    let image = psd.decode_layer(i)?;
 }
 
 // The smallest BMP file, at 72 dpi.
@@ -87,9 +94,9 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
 - OpenEXR: High-Throughput JPEG 2000 and deep pixels give the error `Unsupported`. The image is the data window,
   which can be smaller or larger than the display window in `Info`. Of tiles with several sizes, only the largest one is
   read. Smaller chroma is enlarged without smoothing. The samples are linear light, and `to_rgba8` does not convert them.
-- PSD and PSB: single layers are not read, only the image that shows all together. `Info::has_merged_image` tells
-  whether Photoshop stored it. Lab and multichannel images give the error `Unsupported`. CMYK becomes RGB with a simple
-  formula.
+- PSD and PSB: layers are read one by one, but not put together, and effects, text and shapes are only read as the pixels
+  that Photoshop stored for them. `Decoder` gives the merged image, and `Info::has_merged_image` tells whether Photoshop
+  stored it. Lab and multichannel images give the error `Unsupported`. CMYK becomes RGB with a simple formula.
 - SGI: palettes and colors packed into 8 bits, which were obsolete when the format was described.
 - Sun Raster: the unused byte of pixels with 32 bits is not read as alpha.
 - JPEG 2000: Lab colors, samples with a curve (NLT), and files that mix both kinds of code-blocks give the error
@@ -129,6 +136,8 @@ TGA files of the first version have nothing in them that says what they are. The
   it, as none of these programs could write it.
 - PSD and PSB: 10 real files from the tests of Pillow have the same pixels as in Pillow and ImageMagick. So do 32 that
   ImageMagick wrote, except for rounding. For gray with alpha, where ImageMagick differs, psd-tools agrees.
+  Of the layers, 75 in 19 real files have the same pixels, masks and places as in psd-tools 1.29.0. So do about 700 in
+  300 random files that psd-tools and ImageMagick wrote.
 - TGA: 25 real files, with the 10 official ones among them, have the same colors as in FFmpeg 6.1, except for rounding
   with 15 and 16 bits. So do about 220 random ones. The exceptions are files with 15 bits that are stored from right to
   left, which FFmpeg does not turn around. Whether there is alpha differs, as FFmpeg does not read what version 2 of the
