@@ -22,8 +22,8 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | DDS | BC1 to BC7 (DXT, ATI), and pixels without compression as whole or floating point numbers. All sizes, layers, sides of cubes and slices of volumes |
 | Farbfeld | Everything |
 | HDR (Radiance) | RGBE with old and new run lengths, in any direction, as floating point |
-| JPEG 2000 | JP2 files and codestreams (J2K), also High-Throughput (JPH), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
-| OpenEXR | Lines and tiles, all parts and layers, half, float and whole numbers, luminance and chroma, alpha. Not compressed, or with RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA or DWAB |
+| JPEG 2000 | JP2 files and codestreams (J2K), also High-Throughput (JPH), with and without loss, up to 32 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
+| OpenEXR | Lines and tiles, all parts and layers, half, float and whole numbers, luminance and chroma, alpha. Not compressed, or with RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA, DWAB, HTJ2K or LJ2K |
 | PCX, DCX | 1 to 8 bits per plane, up to 4 planes, palettes, gray, RGB, alpha, all images of a DCX file |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
 | PSD, PSB | The merged image, and single layers with their masks: 1 to 16 bits or floating point, gray, RGB, palettes, CMYK, duotone, alpha, ICC profiles. Not compressed, or with run lengths or Deflate |
@@ -91,7 +91,7 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   directions of light, the image is red and green, and blue is not computed.
 - HDR: files with XYZ colors give the error `Unsupported`. The samples are linear light, and `to_rgba8` does not convert
   them.
-- OpenEXR: High-Throughput JPEG 2000 and deep pixels give the error `Unsupported`. The image is the data window,
+- OpenEXR: deep pixels, Zstandard, and LJ2K as OpenEXR 3.5.0 and 3.5.1 wrote it give the error `Unsupported`. The image is the data window,
   which can be smaller or larger than the display window in `Info`. Of tiles with several sizes, only the largest one is
   read. Smaller chroma is enlarged without smoothing. The samples are linear light, and `to_rgba8` does not convert them.
 - PSD and PSB: layers are read one by one, but not put together, and effects, text and shapes are only read as the pixels
@@ -131,6 +131,8 @@ TGA files of the first version have nothing in them that says what they are. The
   compared with both programs in about 1,000 files that were made for it. No files from other encoders were at hand.
 - OpenEXR: 38 real files, most from the tests of OpenEXR, have the same samples as in OpenEXR 3.5.5. So do about 1,100
   random ones that it wrote, with all compressions that are supported. DWAA and DWAB differ by rounding in a few samples.
+  400 random files with HTJ2K have the same samples. With LJ2K, 1% of the samples with half precision are one
+  step away, and samples with 32 bits differ by about 0.003%.
 - PCX, QOI, SGI, Sun Raster and HDR: 16 real files have the same pixels as in Pillow, FFmpeg, ImageMagick or
   imagecodecs. So do about 120 random ones that Pillow and ImageMagick wrote. Farbfeld was only checked with files made for
   it, as none of these programs could write it.

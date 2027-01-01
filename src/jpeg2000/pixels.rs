@@ -40,6 +40,7 @@ impl Samples {
 /// A component of a tile after the wavelet.
 enum Coefficients {
     Whole(Vec<i32>),
+    Large(Vec<i64>),
     Float(Vec<f32>),
 }
 
@@ -113,23 +114,35 @@ fn decode_tile(
         && planes[2].area == planes[0].area;
     let is_mixed = |i: usize| mixes_colors && i < 3;
     let needs_colors = all.iter().take(3).any(Option::is_some);
+    // The wavelet and mixed colors need a few more bits than the samples have.
+    let is_large = components.iter().any(|component| component.bits > 26);
     let mut decoded = Vec::with_capacity(planes.len());
     for (i, plane) in planes.iter().enumerate() {
         let is_needed = all[i].is_some() || is_mixed(i) && needs_colors;
         let (coding, _, shift) = parameters.component(i)?;
+        let result = &mut result;
         decoded.push(match (is_needed, coding.reversible) {
             (false, _) => None,
+            (true, true) if is_large => {
+                Some(Coefficients::Large(read_plane(plane, data, shift, blocks, result)?))
+            }
             (true, true) => {
-                Some(Coefficients::Whole(read_plane(plane, data, shift, blocks, &mut result)?))
+                Some(Coefficients::Whole(read_plane(plane, data, shift, blocks, result)?))
             }
             (true, false) => {
-                Some(Coefficients::Float(read_plane(plane, data, shift, blocks, &mut result)?))
+                Some(Coefficients::Float(read_plane(plane, data, shift, blocks, result)?))
             }
         });
     }
     if mixes_colors && needs_colors {
         match &mut decoded[..3] {
             [Some(Coefficients::Whole(a)), Some(Coefficients::Whole(b)), Some(Coefficients::Whole(c))] => {
+                for ((a, b), c) in a.iter_mut().zip(b).zip(c) {
+                    let green = a.wrapping_sub(b.wrapping_add(*c) >> 2);
+                    (*a, *b, *c) = (c.wrapping_add(green), green, b.wrapping_add(green));
+                }
+            }
+            [Some(Coefficients::Large(a)), Some(Coefficients::Large(b)), Some(Coefficients::Large(c))] => {
                 for ((a, b), c) in a.iter_mut().zip(b).zip(c) {
                     let green = a.wrapping_sub(b.wrapping_add(*c) >> 2);
                     (*a, *b, *c) = (c.wrapping_add(green), green, b.wrapping_add(green));
@@ -147,12 +160,34 @@ fn decode_tile(
         }
     }
 
-    for ((samples, plane), decoded) in all.iter_mut().zip(&planes).zip(decoded) {
+    for (i, ((samples, plane), decoded)) in all.iter_mut().zip(&planes).zip(decoded).enumerate() {
         let (Some(samples), Some(decoded)) = (samples, decoded) else { continue };
-        let middle = 1 << (samples.component.bits - 1);
-        let max = (middle - 1) * 2 + 1;
+        let middle = 1i64 << (samples.component.bits - 1);
+        let max = 2 * middle - 1;
+        if let Some(curve) = &parameters.components[i].curve {
+            let is_signed = samples.component.is_signed;
+            let apply = |value: f64| {
+                let value = curve.apply(value, middle as f64, is_signed);
+                (value as i64).saturating_add(middle).clamp(0, max) as u32
+            };
+            match decoded {
+                Coefficients::Whole(values) => {
+                    store(samples, plane.area, &values, |value| apply(value as f64))
+                }
+                Coefficients::Large(values) => {
+                    store(samples, plane.area, &values, |value| apply(value as f64))
+                }
+                Coefficients::Float(values) => {
+                    store(samples, plane.area, &values, |value| apply(value as f64))
+                }
+            }
+            continue;
+        }
         match decoded {
             Coefficients::Whole(values) => store(samples, plane.area, &values, |value| {
+                (value as i64 + middle).clamp(0, max) as u32
+            }),
+            Coefficients::Large(values) => store(samples, plane.area, &values, |value| {
                 value.saturating_add(middle).clamp(0, max) as u32
             }),
             Coefficients::Float(values) => store(samples, plane.area, &values, |value| {
@@ -197,9 +232,10 @@ fn read_plane<T: Coefficient>(
             for (band, part) in resolution.bands.iter().zip(&precinct.bands) {
                 for block in part.blocks.iter().filter(|block| block.passes > 0) {
                     let planes = band.planes.saturating_sub(block.empty_planes);
-                    // The numbers of the fast kind have one more bit.
-                    if planes > 31 || block.style.is_fast() && band.planes > 30 {
-                        return Err(DecodeError::Unsupported("more than 31 planes of bits"));
+                    let (count, most) =
+                        if block.style.is_fast() { (band.planes, 40) } else { (planes, 31) };
+                    if count > most {
+                        return Err(DecodeError::Unsupported("so many planes of bits"));
                     }
                     if planes == 0 {
                         continue;
@@ -236,7 +272,7 @@ fn read_plane<T: Coefficient>(
                     for (to, from) in out[y * stride..].chunks_mut(stride).zip(decoder.rows()) {
                         for (to, (mut value, negative)) in to[x..].iter_mut().zip(from) {
                             // Important coefficients were moved above all others.
-                            if shift > 0 && value as u64 >> (shift + 1).min(63) != 0 {
+                            if shift > 0 && value >> (shift + 1).min(63) != 0 {
                                 value >>= shift;
                             }
                             *to = T::new(value, negative, band.step);

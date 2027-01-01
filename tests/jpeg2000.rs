@@ -252,3 +252,11 @@ fn damage() {
         });
     }
 }
+
+#[test]
+fn no_samples() {
+    // The image is one column wide, and only every fourth column has a sample.
+    let mut file = GRAY.to_vec();
+    (file[11], file[19], file[43]) = (2, 1, 4);
+    assert_eq!(decode(&file), Err(DecodeError::Invalid("image dimensions")));
+}

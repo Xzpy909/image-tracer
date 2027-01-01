@@ -16,6 +16,7 @@
 mod compression;
 mod dwa;
 mod header;
+mod htj2k;
 mod pixels;
 mod piz;
 
@@ -85,6 +86,12 @@ pub enum Compression {
     Dwaa,
     /// The same, in chunks of 256 rows.
     Dwab,
+    /// High-Throughput JPEG 2000 without loss, in chunks of 256 rows.
+    Htj2k256,
+    /// The same, in chunks of 32 rows.
+    Htj2k32,
+    /// High-Throughput JPEG 2000, with loss for red, green and blue, in chunks of 256 rows.
+    Lj2k,
     /// Another one, with its number in the file. It cannot be decoded.
     Other(u8),
 }
@@ -102,6 +109,9 @@ impl Compression {
             7 => Compression::B44a,
             8 => Compression::Dwaa,
             9 => Compression::Dwab,
+            10 => Compression::Htj2k256,
+            11 => Compression::Htj2k32,
+            12 => Compression::Lj2k,
             _ => Compression::Other(number),
         }
     }
@@ -110,8 +120,12 @@ impl Compression {
     fn rows(self) -> u32 {
         match self {
             Compression::Deflate | Compression::Pxr24 => 16,
-            Compression::Piz | Compression::B44 | Compression::B44a | Compression::Dwaa => 32,
-            Compression::Dwab => 256,
+            Compression::Piz
+            | Compression::B44
+            | Compression::B44a
+            | Compression::Dwaa
+            | Compression::Htj2k32 => 32,
+            Compression::Dwab | Compression::Htj2k256 | Compression::Lj2k => 256,
             _ => 1,
         }
     }

@@ -132,7 +132,7 @@ pub struct BlockDecoder {
     /// With a border of one on each side.
     pub flags: Vec<u16>,
     /// Twice the absolute values, plus one half of the last plane that is known.
-    pub values: Vec<u32>,
+    pub values: Vec<u64>,
 }
 
 impl BlockDecoder {
@@ -200,7 +200,7 @@ impl BlockDecoder {
     }
 
     /// The rows of the block: twice the absolute values and whether they are negative.
-    pub fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (u32, bool)> + '_> + '_ {
+    pub fn rows(&self) -> impl Iterator<Item = impl Iterator<Item = (u64, bool)> + '_> + '_ {
         let flags = self.flags.chunks_exact(self.width + 2).skip(1);
         self.values.chunks_exact(self.width).zip(flags).map(|(values, flags)| {
             values.iter().zip(&flags[1..]).map(|(&value, flags)| (value, flags & NEGATIVE != 0))

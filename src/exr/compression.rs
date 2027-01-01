@@ -2,7 +2,7 @@
 
 use super::header::{Channel, Kind};
 use super::Compression;
-use super::{dwa, piz};
+use super::{dwa, htj2k, piz};
 use crate::float::{half, to_half};
 use crate::tiff::flate;
 use crate::DecodeError;
@@ -17,13 +17,14 @@ pub struct Plane {
 
 /// Decompresses a chunk. In the result, each row has the samples of one channel after those
 /// of the other. `rows` has the numbers of the channels in this order, with one entry for
-/// each row of a channel.
+/// each row of a channel. `size` is the width and height of the chunk.
 pub fn decompress(
     compression: Compression,
     data: &[u8],
     channels: &[Channel],
     planes: &[Plane],
     rows: &[usize],
+    size: (u32, u32),
     length: usize,
 ) -> Result<Vec<u8>, DecodeError> {
     // Chunks that would become larger are stored as they are.
@@ -54,6 +55,11 @@ pub fn decompress(
         }
         Compression::Dwaa | Compression::Dwab => {
             interleave(&dwa::decode(data, channels, planes)?, channels, planes, rows)
+        }
+        Compression::Htj2k256 | Compression::Htj2k32 | Compression::Lj2k => {
+            let has_loss = compression == Compression::Lj2k;
+            let planar = htj2k::decode(data, channels, planes, size, has_loss)?;
+            interleave(&planar, channels, planes, rows)
         }
         Compression::Other(_) => return Err(DecodeError::Unsupported("this compression")),
     };

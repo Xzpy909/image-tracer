@@ -1,10 +1,10 @@
 //! Puts the bands of an image together again.
 
 /// A coefficient: whole numbers for the wavelet without loss (5/3), floating point for the
-/// one with loss (9/7).
+/// one with loss (9/7). Samples with many bits need the larger whole numbers.
 pub trait Coefficient: Copy + Default {
     /// From twice the absolute value, the sign, and the size of a step.
-    fn new(doubled: u32, negative: bool, step: f32) -> Self;
+    fn new(doubled: u64, negative: bool, step: f32) -> Self;
     /// What a line of only one sample becomes, if the sample has a high frequency.
     fn halve(self) -> Self;
     /// Turns a line with alternating low and high frequencies into samples. `first_low` is
@@ -12,29 +12,38 @@ pub trait Coefficient: Copy + Default {
     fn synthesize<const N: usize>(line: &mut [[Self; N]], first_low: usize);
 }
 
-impl Coefficient for i32 {
-    fn new(doubled: u32, negative: bool, _: f32) -> Self {
-        let value = (doubled >> 1) as i32;
-        if negative {
-            -value
-        } else {
-            value
+macro_rules! whole_coefficient {
+    ($type:ty) => {
+        impl Coefficient for $type {
+            fn new(doubled: u64, negative: bool, _: f32) -> Self {
+                let value = (doubled >> 1) as $type;
+                if negative {
+                    value.wrapping_neg()
+                } else {
+                    value
+                }
+            }
+
+            fn halve(self) -> Self {
+                self / 2
+            }
+
+            fn synthesize<const N: usize>(line: &mut [[Self; N]], first_low: usize) {
+                // Only damaged files get out of range.
+                lift(line, first_low, |x, a, b| {
+                    x.wrapping_sub(a.wrapping_add(b).wrapping_add(2) >> 2)
+                });
+                lift(line, 1 - first_low, |x, a, b| x.wrapping_add(a.wrapping_add(b) >> 1));
+            }
         }
-    }
-
-    fn halve(self) -> Self {
-        self / 2
-    }
-
-    fn synthesize<const N: usize>(line: &mut [[Self; N]], first_low: usize) {
-        // Only damaged files get out of range.
-        lift(line, first_low, |x, a, b| x.wrapping_sub(a.wrapping_add(b).wrapping_add(2) >> 2));
-        lift(line, 1 - first_low, |x, a, b| x.wrapping_add(a.wrapping_add(b) >> 1));
-    }
+    };
 }
 
+whole_coefficient!(i32);
+whole_coefficient!(i64);
+
 impl Coefficient for f32 {
-    fn new(doubled: u32, negative: bool, step: f32) -> Self {
+    fn new(doubled: u64, negative: bool, step: f32) -> Self {
         let value = doubled as f32 * 0.5 * step;
         if negative {
             -value

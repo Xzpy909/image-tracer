@@ -122,7 +122,7 @@ impl<'a> Decoder<'a> {
         let (header, stream) = self.read()?;
         let components = &stream.size.components;
         let meaning = Meaning::new(&header, &stream.size)?;
-        let (width, height) = size(&meaning, &stream);
+        let (width, height) = size(&meaning, &stream)?;
         Ok(Info {
             width,
             height,
@@ -142,7 +142,11 @@ impl<'a> Decoder<'a> {
         if let Color::Other(_) = meaning.color {
             return Err(DecodeError::Unsupported("this kind of color"));
         }
-        let (width, height) = size(&meaning, &stream);
+        // These are mostly floating point numbers.
+        if stream.parameters.components.iter().any(|component| component.curve.is_some()) {
+            return Err(DecodeError::Unsupported("samples with a curve"));
+        }
+        let (width, height) = size(&meaning, &stream)?;
         let (channels, is_deep) = meaning.output(&stream.size.components);
         self.settings.samples(width, height, channels.count(), 1 + is_deep as usize)?;
         let is_used = |i: usize| meaning.sources.iter().any(|source| source.component == i);
@@ -201,20 +205,39 @@ impl Components {
         Ok(Components { width, height, mixes_colors, damaged, area, pixel, samples })
     }
 
-    /// A row of a component, with numbers as they were before compression.
-    pub fn row(&self, component: usize, y: usize) -> impl Iterator<Item = i32> + '_ {
+    /// A row of a component, with numbers as they were before compression. Smaller components are
+    /// enlarged.
+    pub fn row(&self, component: usize, y: usize) -> impl Iterator<Item = i64> + '_ {
         let samples = self.samples[component].as_ref();
         samples.into_iter().flat_map(move |samples| {
-            let stored = samples.component;
-            let middle = if stored.is_signed { 1 << (stored.bits - 1) } else { 0 };
-            samples.row(y, self.area, self.pixel).map(move |value| value as i32 - middle)
+            let smallest = samples.component.smallest();
+            samples.row(y, self.area, self.pixel).map(move |value| value as i64 + smallest)
+        })
+    }
+
+    /// The width and height of a component as stored.
+    pub fn size(&self, component: usize) -> (usize, usize) {
+        let samples = self.samples[component].as_ref();
+        samples.map_or((0, 0), |samples| (samples.area.width(), samples.area.height()))
+    }
+
+    /// A row of a component as stored.
+    pub fn stored_row(&self, component: usize, y: usize) -> impl Iterator<Item = i64> + '_ {
+        self.samples[component].iter().flat_map(move |samples| {
+            let smallest = samples.component.smallest();
+            let row = samples.values.chunks_exact(samples.area.width()).nth(y);
+            row.into_iter().flatten().map(move |&value| value as i64 + smallest)
         })
     }
 }
 
 /// Width and height in pixels.
-fn size(meaning: &Meaning, stream: &Codestream) -> (u32, u32) {
+fn size(meaning: &Meaning, stream: &Codestream) -> Result<(u32, u32), DecodeError> {
     let (dx, dy) = meaning.pixel(&stream.size.components);
-    let area = stream.size.area;
-    (area.x1.div_ceil(dx) - area.x0.div_ceil(dx), area.y1.div_ceil(dy) - area.y0.div_ceil(dy))
+    let area = stream.size.area.divide(dx, dy);
+    // Large components can have no sample in a small image.
+    if area.is_empty() {
+        return Err(DecodeError::Invalid("image dimensions"));
+    }
+    Ok((area.x1 - area.x0, area.y1 - area.y0))
 }
