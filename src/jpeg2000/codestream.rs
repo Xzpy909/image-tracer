@@ -15,6 +15,7 @@ const REGION: u16 = 0xFF5E;
 const PROGRESSIONS: u16 = 0xFF5F;
 const PACKED_MAIN: u16 = 0xFF60;
 const PACKED_TILE: u16 = 0xFF61;
+const CURVE: u16 = 0xFF76;
 const TILE_PART: u16 = 0xFF90;
 const DATA: u16 = 0xFF93;
 const END: u16 = 0xFFD9;
@@ -140,8 +141,8 @@ impl Coding {
         if block.0 > 10 || block.1 > 10 || block.0 + block.1 > 12 {
             return Err(DecodeError::Invalid("size of the code-blocks"));
         }
-        if style & 0x40 != 0 {
-            return Err(DecodeError::Unsupported("High-Throughput JPEG 2000"));
+        if style & 0x80 != 0 {
+            return Err(DecodeError::Unsupported("both kinds of code-blocks in one image"));
         }
         let mut precincts = vec![(15, 15); levels as usize + 1];
         if has_precincts {
@@ -343,6 +344,8 @@ impl Parameters {
                     });
                 }
             }
+            // Only a kind that changes nothing here could be ignored.
+            CURVE => return Err(DecodeError::Unsupported("samples with a curve")),
             _ => {}
         }
         Ok(())

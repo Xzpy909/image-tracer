@@ -1,4 +1,5 @@
-//! Files in `tests/jpeg2000` were made with OpenJPEG from the formulas below.
+//! Files in `tests/jpeg2000` were made with OpenJPEG from the formulas below, and those of
+//! High-Throughput JPEG 2000 with OpenJPH.
 
 mod common;
 
@@ -16,6 +17,10 @@ const STYLES: &[u8] = include_bytes!("jpeg2000/styles.j2k");
 const PLAIN: &[u8] = include_bytes!("jpeg2000/plain.j2k");
 const PRECINCTS: &[u8] = include_bytes!("jpeg2000/precincts.j2k");
 const LOSSY: &[u8] = include_bytes!("jpeg2000/lossy.j2k");
+/// High-Throughput JPEG 2000.
+const FAST: &[u8] = include_bytes!("jpeg2000/fast.j2k");
+/// The same with all three passes. The last two were added by hand, with any bits.
+const PASSES: &[u8] = include_bytes!("jpeg2000/passes.j2k");
 
 fn decode(file: &[u8]) -> Result<Image, DecodeError> {
     Decoder::new(file).decode()
@@ -66,6 +71,7 @@ fn without_loss() {
         (TILES, 12, 9, Channels::Rgb),
         (STYLES, 16, 14, Channels::Gray),
         (PRECINCTS, 140, 3, Channels::Gray),
+        (FAST, 21, 19, Channels::Rgb),
     ] {
         let image = decode(file).unwrap();
         assert_eq!((image.width, image.height, image.channels), (width, height, channels));
@@ -73,6 +79,21 @@ fn without_loss() {
         assert!(image.samples == Samples::U8(expected), "{width}x{height}");
         assert!(!image.damaged);
     }
+}
+
+#[test]
+fn three_fast_passes() {
+    // OpenJPH and OpenJPEG give the same.
+    #[rustfmt::skip]
+    let expected = vec![
+        128, 122, 127, 128, 128, 120, 100, 128,
+        128, 129, 141, 161, 135, 129, 127, 129,
+        128, 127, 128, 129, 140, 128, 145, 135,
+        128, 127, 132, 135, 128, 89, 125, 128,
+        128, 112, 128, 132, 128, 127, 152, 154,
+        127, 128, 120, 137, 127, 127, 162, 128,
+    ];
+    assert_eq!(decode(PASSES).unwrap().samples, Samples::U8(expected));
 }
 
 #[test]
@@ -223,7 +244,7 @@ fn damage() {
     let colors = make_box(b"pclr", &[0, 2, 3, 7, 7, 7, 1, 2, 3, 4, 5, 6]);
     let mapping = make_box(b"cmap", &[0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 2]);
     let with_boxes = jp2(&[color_space(16), definitions(&[[0, 0, 1]]), colors, mapping], GRAY);
-    for file in [&with_boxes, TILES, STYLES, PLAIN, LOSSY, PRECINCTS] {
+    for file in [&with_boxes, TILES, STYLES, PLAIN, LOSSY, PRECINCTS, FAST, PASSES] {
         common::damage(file, |file| {
             let decoder = Decoder::new(file).max_bytes(1 << 16);
             let _ = decoder.read_info();
