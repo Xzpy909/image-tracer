@@ -22,7 +22,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | DDS | BC1 to BC7 (DXT, ATI), and pixels without compression as whole or floating point numbers. All sizes, layers, sides of cubes and slices of volumes |
 | Farbfeld | Everything |
 | HDR (Radiance) | RGBE with old and new run lengths, in any direction, as floating point |
-| JPEG 2000 | JP2 files and codestreams (J2K), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
+| JPEG 2000 | JP2 files and codestreams (J2K), also High-Throughput (JPH), with and without loss, up to 30 bits per sample, tiles, palettes, sYCC, CMYK, alpha, smaller components, ICC profiles |
 | OpenEXR | Lines and tiles, all parts and layers, half, float and whole numbers, luminance and chroma, alpha. Not compressed, or with RLE, ZIP, ZIPS, PIZ, PXR24, B44, B44A, DWAA or DWAB |
 | PCX, DCX | 1 to 8 bits per plane, up to 4 planes, palettes, gray, RGB, alpha, all images of a DCX file |
 | PNM | PBM, PGM and PPM as text or binary, PAM with up to four channels, PFM. Up to 16 bits, or floating point |
@@ -92,8 +92,9 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   formula.
 - SGI: palettes and colors packed into 8 bits, which were obsolete when the format was described.
 - Sun Raster: the unused byte of pixels with 32 bits is not read as alpha.
-- JPEG 2000: High-Throughput JPEG 2000 (JPH) and Lab colors give the error `Unsupported`. Smaller components are enlarged
-  without smoothing. CMYK becomes RGB with a simple formula. Of JPX files, only the first image is read.
+- JPEG 2000: Lab colors, samples with a curve (NLT), and files that mix both kinds of code-blocks give the error
+  `Unsupported`. Smaller components are enlarged without smoothing. CMYK becomes RGB with a simple formula. Of JPX files,
+  only the first image is read.
 - TGA: Huffman compression, which hardly any file has.
 - TIFF: `decode` gives the error `Unsupported` for JPEG, but `TiffFile::parts` and `TiffFile::jpeg_tables` have what
   jpeg-tracer needs. Other compressions (Zstandard, LZMA, WebP, JPEG 2000), Lab and LogLuv colors, and samples of
@@ -118,6 +119,9 @@ TGA files of the first version have nothing in them that says what they are. The
 - JPEG 2000: about 30 real files, most from the tests of Pillow and glymur, were compared with OpenJPEG 2.5.4. Files
   without loss have the same samples, and files with loss differ by rounding. So do about 1,200 random ones that OpenJPEG
   wrote, with all options that it has for tiles, precincts, code-blocks and the order of the packets.
+- High-Throughput JPEG 2000: 600 random files that OpenJPH 0.33.0 wrote have the same samples as in OpenJPH, or as in
+  OpenJPEG for files with loss, except for rounding. OpenJPH writes only the first of three passes. The others were
+  compared with both programs in about 1,000 files that were made for it. No files from other encoders were at hand.
 - OpenEXR: 38 real files, most from the tests of OpenEXR, have the same samples as in OpenEXR 3.5.5. So do about 1,100
   random ones that it wrote, with all compressions that are supported. DWAA and DWAB differ by rounding in a few samples.
 - PCX, QOI, SGI, Sun Raster and HDR: 16 real files have the same pixels as in Pillow, FFmpeg, ImageMagick or

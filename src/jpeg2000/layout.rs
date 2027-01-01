@@ -79,8 +79,13 @@ pub struct Segment {
 
 impl Style {
     /// How many passes a segment can have that starts after so many others.
-    pub fn capacity(self, passes: u32) -> u32 {
+    ///
+    /// `more` is how many there are now.
+    pub fn capacity(self, passes: u32, more: u32) -> u32 {
         match passes {
+            // The first pass of three, after empty groups of three. Then the two others.
+            _ if self.is_fast() && passes.is_multiple_of(3) => (more - 1) / 3 * 3 + 1,
+            _ if self.is_fast() => 3 - passes % 3,
             _ if self.has_separate_passes() => 1,
             _ if !self.has_plain_passes() => u32::MAX,
             0 => 10,

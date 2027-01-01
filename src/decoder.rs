@@ -94,7 +94,7 @@ impl Format {
             "ff" => Format::Farbfeld,
             "hdr" | "pic" | "rgbe" => Format::Hdr,
             "ico" | "cur" => Format::Ico,
-            "jp2" | "jpx" | "jpf" | "j2k" | "j2c" | "jpc" => Format::Jpeg2000,
+            "jp2" | "jpx" | "jpf" | "jph" | "j2k" | "j2c" | "jpc" | "jhc" => Format::Jpeg2000,
             "pcx" | "pcc" | "dcx" => Format::Pcx,
             "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" => Format::Pnm,
             "psd" | "psb" => Format::Psd,

@@ -1,4 +1,5 @@
-//! JPEG 2000: JP2 files, and codestreams without a file around them (J2K).
+//! JPEG 2000: JP2 files, and codestreams without a file around them (J2K). Both can also have
+//! High-Throughput JPEG 2000 (JPH).
 //!
 //! ```no_run
 //! use image_tracer::jpeg2000;
@@ -14,6 +15,8 @@ mod block;
 mod boxes;
 mod codestream;
 mod colors;
+mod fast;
+mod fast_codes;
 mod layout;
 mod mq;
 mod packet;
