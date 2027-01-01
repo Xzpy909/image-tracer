@@ -30,7 +30,7 @@ let (width, height, rgba) = (image.width, image.height, image.to_rgba8());
 | QOI | Everything |
 | SGI | Gray and RGB with 8 or 16 bits, alpha, run lengths |
 | Sun Raster | 1 to 32 bits per pixel, palettes, run lengths |
-| TIFF | TIFF and BigTIFF with all pages, strips and tiles, 1 to 32 bits or floating point, gray, RGB, palettes, CMYK, YCbCr, alpha, any orientation, ICC profiles. Not compressed, or with LZW, Deflate, PackBits or fax (CCITT). JPEG inside is handed out for jpeg-tracer |
+| TIFF | TIFF and BigTIFF with all pages, strips and tiles, 1 to 32 bits or floating point, gray, RGB, palettes, CMYK, YCbCr, alpha, any orientation, ICC profiles. Not compressed, or with LZW, Deflate, PackBits, fax (CCITT) or JPEG 2000. JPEG inside is handed out for jpeg-tracer |
 
 BMP also has an encoder. The other formats have none.
 
@@ -104,7 +104,7 @@ let file = encoder.storage(bmp::Storage::RunLengths).pixels_per_metre(Some((2835
   only the first image is read.
 - TGA: Huffman compression, which hardly any file has.
 - TIFF: `decode` gives the error `Unsupported` for JPEG, but `TiffFile::parts` and `TiffFile::jpeg_tables` have what
-  jpeg-tracer needs. Other compressions (Zstandard, LZMA, WebP, JPEG 2000), Lab and LogLuv colors, and samples of
+  jpeg-tracer needs. Other compressions (Zstandard, LZMA, WebP), Lab and LogLuv colors, and samples of
   different sizes in one pixel are not supported. CMYK becomes RGB with a simple formula, without its ICC profile, so
   the colors differ from print. Camera RAW files are often TIFF inside, but need a RAW decoder.
 - PNM: only the first image of a file is read. PAM files with other channels, such as CMYK, give an error.
@@ -148,7 +148,9 @@ TGA files of the first version have nothing in them that says what they are. The
   libtiff, and with Pillow, FFmpeg and tifffile. All that are not damaged have the same pixels as in at least one of
   them, except for rounding. The exceptions are a file with signed samples of 32 bits, where the programs disagree, and a
   tiny one where ImageMagick mixes up gray and alpha. 700 random files that tifffile wrote have the expected samples,
-  with all compressions except fax. About 490,000 damaged versions of these files gave no panic.
+  with all compressions except fax and JPEG 2000. About 490,000 damaged versions of these files gave no panic.
+- JPEG 2000 in TIFF: 520 random files that tifffile and OpenJPEG wrote have the expected samples, and those with loss
+  differ by at most 3 of 65535, or by rounding with fewer bits. No files from microscopes were at hand.
 
 `cargo test` also tries many damaged versions of small files in every format.
 

@@ -105,6 +105,16 @@ impl Area {
     pub fn is_empty(&self) -> bool {
         self.width() == 0 || self.height() == 0
     }
+
+    /// The same area on a coarser grid.
+    pub fn divide(&self, dx: u32, dy: u32) -> Area {
+        Area {
+            x0: self.x0.div_ceil(dx),
+            y0: self.y0.div_ceil(dy),
+            x1: self.x1.div_ceil(dx),
+            y1: self.y1.div_ceil(dy),
+        }
+    }
 }
 
 /// How many columns are done at once.

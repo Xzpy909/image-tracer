@@ -23,11 +23,12 @@ const END: u16 = 0xFFD9;
 /// More than this are not in any picture.
 const MAX_COMPONENTS: usize = 1024;
 
-/// A plane of the image. Each sample covers `dx` times `dy` points of the grid. Whether
-/// samples are signed makes no difference here, because the smallest one becomes zero.
+/// A plane of the image. Each sample covers `dx` times `dy` points of the grid.
 #[derive(Clone, Copy, Debug)]
 pub struct Component {
     pub bits: u8,
+    /// This makes no difference for pictures, because the smallest sample becomes zero.
+    pub is_signed: bool,
     pub dx: u32,
     pub dy: u32,
 }
@@ -35,12 +36,7 @@ pub struct Component {
 impl Component {
     /// The samples that lie in an area of the grid.
     pub fn area(&self, area: Area) -> Area {
-        Area {
-            x0: area.x0.div_ceil(self.dx),
-            y0: area.y0.div_ceil(self.dy),
-            x1: area.x1.div_ceil(self.dx),
-            y1: area.y1.div_ceil(self.dy),
-        }
+        area.divide(self.dx, self.dy)
     }
 }
 
@@ -85,7 +81,12 @@ impl Size {
         let mut components = Vec::with_capacity(count);
         for _ in 0..count {
             let [depth, dx, dy] = [data.u8()?, data.u8()?, data.u8()?];
-            let component = Component { bits: (depth & 127) + 1, dx: dx as u32, dy: dy as u32 };
+            let component = Component {
+                bits: (depth & 127) + 1,
+                is_signed: depth & 128 != 0,
+                dx: dx as u32,
+                dy: dy as u32,
+            };
             if dx == 0 || dy == 0 || component.bits > 38 {
                 return Err(DecodeError::Invalid("component"));
             }

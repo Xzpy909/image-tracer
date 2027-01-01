@@ -4,6 +4,7 @@ use super::directory::Bytes;
 use super::layout::{Layout, YCbCr};
 use super::samples::{integers, undo_differences, undo_float_differences, Sample, Stored};
 use super::{compression, fax, flate, Alpha, Color, Compression, SampleFormat};
+use crate::jpeg2000::Components;
 use crate::{DecodeError, Samples, Settings};
 use std::borrow::Cow;
 
@@ -47,7 +48,7 @@ pub(crate) fn decode(
         Ok((Samples::F32(samples), damaged))
     } else if bits <= 8 {
         let (mut samples, damaged) = reader.colors::<u8>()?;
-        if info.color == Color::YCbCr {
+        if info.color == Color::YCbCr && info.compression != Compression::Jpeg2000 {
             layout.ycbcr.to_rgb(&mut samples, 3 + usize::from(info.alpha != Alpha::None));
         }
         Ok((Samples::U8(samples), damaged))
@@ -71,6 +72,8 @@ impl Reader<'_> {
         let missing = match layout.info.color {
             Color::InvertedGray => vec![T::MAX],
             Color::Cmyk => vec![zero, zero, zero, T::MAX],
+            // These are RGB already.
+            Color::YCbCr if layout.info.compression == Compression::Jpeg2000 => vec![zero; 3],
             // Zero is far from gray here.
             Color::YCbCr => vec![zero, T::MIDDLE, T::MIDDLE],
             _ => vec![zero; layout.color_samples],
@@ -187,7 +190,7 @@ impl Reader<'_> {
             };
             let rows = (part.height as usize).min(height - y);
             let columns = (part.width as usize).min(width - x);
-            let unpacked = self.unpack(part.data, rows, part.sample.is_some())?;
+            let unpacked = self.unpack(part.data, (columns, rows), part.sample.is_some())?;
             if unpacked.rows < rows || !unpacked.is_whole {
                 damaged = true;
                 if !self.settings.tolerant {
@@ -218,16 +221,17 @@ impl Reader<'_> {
         Ok((turn(out, width, height, count, layout.info.orientation), damaged))
     }
 
-    /// Decompresses the first rows of a part.
+    /// Decompresses the first rows of a part. `needed` is how many columns and rows of it are in
+    /// the image.
     fn unpack<'b>(
         &self,
         data: &'b [u8],
-        rows: usize,
+        needed: (usize, usize),
         is_planar: bool,
     ) -> Result<Unpacked<'b>, DecodeError> {
         let layout = self.layout;
         let info = &layout.info;
-        let columns = layout.part_width as usize;
+        let (columns, rows) = (layout.part_width as usize, needed.1);
         let samples = if is_planar { 1 } else { info.samples_per_pixel as usize };
         let bits = info.bits_per_sample as usize;
         let mut stored =
@@ -235,6 +239,8 @@ impl Reader<'_> {
 
         let subsampling = match layout.ycbcr.subsampling {
             _ if info.color != Color::YCbCr => (1, 1),
+            // The data itself says it.
+            _ if info.compression == Compression::Jpeg2000 => (1, 1),
             (x @ (1 | 2 | 4), y @ (1 | 2 | 4)) => (x, y),
             _ => return Err(DecodeError::Invalid("subsampling")),
         };
@@ -254,6 +260,12 @@ impl Reader<'_> {
             return Err(DecodeError::TooLarge);
         }
         let (row_length, size) = (row_length as usize, size as usize);
+
+        if info.compression == Compression::Jpeg2000 {
+            stored.little_endian = false;
+            let (data, rows, is_whole) = self.jpeg2000(data, needed, samples, row_length)?;
+            return Ok(Unpacked { data: Cow::Owned(data), rows, is_whole, stored });
+        }
 
         let data = if layout.lowest_bit_first {
             let length = match info.compression {
@@ -319,6 +331,56 @@ impl Reader<'_> {
             return Ok(Unpacked { data, rows, is_whole, stored });
         }
         Ok(Unpacked { data, rows: found, is_whole, stored })
+    }
+
+    /// Decompresses a part with JPEG 2000, and returns rows, their number, and whether none of
+    /// them is damaged. Samples have the highest bit first. YCbCr becomes RGB.
+    fn jpeg2000(
+        &self,
+        data: &[u8],
+        (columns, rows): (usize, usize),
+        samples: usize,
+        row_length: usize,
+    ) -> Result<(Vec<u8>, usize, bool), DecodeError> {
+        let layout = self.layout;
+        let is_ycbcr = layout.info.color == Color::YCbCr;
+        if is_ycbcr && samples < 3 {
+            return Err(DecodeError::Unsupported("YCbCr with separate samples"));
+        }
+        let size = (layout.part_width, layout.part_height);
+        let image = match Components::decode(data, samples, size, self.settings) {
+            Err(error @ (DecodeError::Unsupported(_) | DecodeError::TooLarge)) => {
+                return Err(error)
+            }
+            Err(_) if self.settings.tolerant => return Ok((Vec::new(), 0, false)),
+            Err(DecodeError::UnknownFormat) => return Err(DecodeError::Invalid("compressed data")),
+            image => image?,
+        };
+        let rows = rows.min(image.height);
+        let bits = layout.info.bits_per_sample as usize;
+        let mut out = vec![0; rows * row_length];
+        for (y, out) in out.chunks_exact_mut(row_length).enumerate() {
+            for sample in 0..samples {
+                for (x, value) in image.row(sample, y).enumerate() {
+                    let start = (x * samples + sample) * bits;
+                    if bits == 8 {
+                        out[start / 8] = value as u8;
+                        continue;
+                    }
+                    let end = (start + bits).next_multiple_of(8);
+                    let value = value as u128 & ((1 << bits) - 1);
+                    let bytes = (value << (end - start - bits)).to_be_bytes();
+                    let to = &mut out[start / 8..end / 8];
+                    let from = &bytes[bytes.len() - to.len()..];
+                    to.iter_mut().zip(from).for_each(|(to, from)| *to |= from);
+                }
+            }
+        }
+        if is_ycbcr && !image.mixes_colors {
+            layout.ycbcr.to_rgb(&mut out, samples);
+        }
+        let is_whole = !image.damaged && image.width >= columns;
+        Ok((out, rows, is_whole))
     }
 }
 

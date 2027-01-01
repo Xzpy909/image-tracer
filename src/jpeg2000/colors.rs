@@ -126,7 +126,7 @@ impl<'a> Meaning<'a> {
 
     fn convert_to<T: Sample>(&self, size: &Size, planes: &[Option<pixels::Samples>]) -> Vec<T> {
         let (dx, dy) = self.pixel(&size.components);
-        let area = Component { bits: 8, dx, dy }.area(size.area);
+        let area = size.area.divide(dx, dy);
         let (width, height) = (area.width(), area.height());
         let count = self.output(&size.components).0.count();
         let mut out = vec![T::default(); width * height * count];
@@ -136,7 +136,6 @@ impl<'a> Meaning<'a> {
         for (y, out) in out.chunks_exact_mut(width * count).enumerate() {
             for (i, &source) in self.sources.iter().enumerate() {
                 let Some(plane) = &planes[source.component] else { continue };
-                let component = plane.component;
                 let max_in = (1u64 << self.bits(source, &size.components)) - 1;
                 let max = T::MAX as u64;
                 let scale = |value: u32| {
@@ -154,24 +153,9 @@ impl<'a> Meaning<'a> {
                     }
                     _ => value,
                 };
-                // The sample of a smaller component that covers the pixel.
-                let find =
-                    |i: usize, first: u32, step: u32, own: u32, own_first: u32, len: usize| {
-                        let at = (first as u64 + i as u64) * step as u64 / own as u64;
-                        (at.saturating_sub(own_first as u64) as usize).min(len - 1)
-                    };
-                let own = plane.area;
-                let line = find(y, area.y0, dy, component.dy, own.y0, own.height());
-                let line = &plane.values[line * own.width()..][..own.width()];
                 let to = row[i..].iter_mut().step_by(step);
-                if component.dx == dx {
-                    to.zip(line).for_each(|(to, &value)| *to = scale(look_up(value)));
-                } else {
-                    for (x, to) in to.enumerate() {
-                        let x = find(x, area.x0, dx, component.dx, own.x0, own.width());
-                        *to = scale(look_up(line[x]));
-                    }
-                }
+                to.zip(plane.row(y, area, (dx, dy)))
+                    .for_each(|(to, value)| *to = scale(look_up(value)));
             }
             for (out, pixel) in out.chunks_exact_mut(count).zip(row.chunks_exact_mut(step)) {
                 if self.alpha == Alpha::Premultiplied {

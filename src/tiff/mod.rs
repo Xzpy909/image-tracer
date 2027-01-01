@@ -144,6 +144,8 @@ pub enum Compression {
     Deflate,
     /// PackBits, which is run lengths of bytes.
     PackBits,
+    /// JPEG 2000. It can also be High-Throughput JPEG 2000.
+    Jpeg2000,
     /// Another one, with its number in the file. It cannot be decoded.
     Other(u16),
 }

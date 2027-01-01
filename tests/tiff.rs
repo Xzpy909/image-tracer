@@ -467,6 +467,57 @@ fn pages() {
 }
 
 #[test]
+fn jpeg2000() {
+    let three = include_bytes!("jpeg2000/three.j2k");
+    let gray = include_bytes!("jpeg2000/gray.j2k");
+    let tiles = include_bytes!("jpeg2000/tiles.j2k");
+    let samples = |file: &[u8]| match image_tracer::jpeg2000::Decoder::new(file).decode() {
+        Ok(Image { samples: Samples::U8(samples), .. }) => samples,
+        other => panic!("{other:?}"),
+    };
+    let file = |size: [u32; 2], bits: u32, count: u32, more: &[(u16, &[u32])], parts: &[&[u8]]| {
+        let (width, height, bits, count) = ([size[0]], [size[1]], [bits], [count]);
+        let mut tags: Vec<(u16, &[u32])> =
+            vec![(256, &width), (257, &height), (258, &bits), (277, &count)];
+        tags.extend(more);
+        Tiff::new(false, false).page(&tags, parts).out
+    };
+    let rgb = samples(three);
+    let image = check8(
+        &file([9, 14], 8, 3, &[(259, &[34712]), (262, &[2]), (278, &[7])], &[three, three]),
+        Channels::Rgb,
+        &[&rgb[..], &rgb].concat(),
+    );
+    assert!(!image.damaged);
+    // This compression means YCbCr, whatever the file says about colors.
+    let aperio = file([9, 7], 8, 3, &[(259, &[33003]), (262, &[2])], &[three]);
+    let stored = file([9, 7], 8, 3, &[(262, &[6]), (530, &[1, 1])], &[&rgb]);
+    let info = TiffFile::new(&aperio).unwrap().info(0).unwrap();
+    assert_eq!((info.color, info.compression), (Color::YCbCr, Compression::Jpeg2000));
+    assert_eq!(decode(&aperio).unwrap().samples, decode(&stored).unwrap().samples);
+    // If the data itself has mixed colors, they are RGB after it.
+    let mixed = file([9, 4], 8, 3, &[(259, &[34712]), (262, &[6])], &[tiles]);
+    assert!(decode(&mixed).is_err(), "the data is larger than the image");
+    let mixed = file([12, 9], 8, 3, &[(259, &[34712]), (262, &[6])], &[tiles]);
+    check8(&mixed, Channels::Rgb, &samples(tiles));
+    // Tiles that go beyond the image, and samples that are stored apart.
+    let tags: [(u16, &[u32]); 5] =
+        [(259, &[34712]), (262, &[2]), (284, &[2]), (322, &[13]), (323, &[11])];
+    let expected: Vec<u8> = samples(gray).chunks(13).flat_map(|row| &row[..10]).copied().collect();
+    let expected: Vec<u8> = expected.iter().flat_map(|&sample| [sample; 3]).collect();
+    check8(&file([10, 11], 8, 3, &tags, &[gray.as_slice(); 3]), Channels::Rgb, &expected);
+    // Samples of 4 bits are packed.
+    let expected: Vec<u8> = samples(gray).iter().map(|sample| (sample & 15) * 17).collect();
+    let small = file([13, 11], 4, 1, &[(259, &[34712]), (262, &[1])], &[gray]);
+    check8(&small, Channels::Gray, &expected);
+
+    let narrow = file([14, 11], 8, 1, &[(259, &[34712]), (262, &[1])], &[gray]);
+    assert_eq!(decode(&narrow), Err(DecodeError::Invalid("compressed data")));
+    let few = file([13, 11], 8, 2, &[(259, &[34712]), (262, &[1])], &[gray]);
+    assert_eq!(decode(&few), Err(DecodeError::Invalid("number of components")));
+}
+
+#[test]
 fn jpeg_is_handed_out() {
     let tags: [(u16, &[u32]); 7] = [
         (256, &[8]),
@@ -531,6 +582,10 @@ fn damaged_files() {
         simple(&common(&[(259, &[5]), (262, &[0])]), &[0x80, 1, 0xE0, 0x40, 0x20, 0x20]),
         simple(&common(&[(262, &[5]), (277, &[5]), (338, &[1])]), &[77; 40]),
         simple(&subsampled, &[99; 12]),
+        simple(
+            &[(256, &[5]), (257, &[4]), (258, &[8]), (259, &[34712]), (262, &[5]), (277, &[4])],
+            include_bytes!("jpeg2000/four.j2k"),
+        ),
         simple(&with_palette, &[0x12, 0x34, 0x56, 0x78]),
         fax(3, 1, 1, &bits("000000000001 1 1000 11 1000 000000000001 0 1 1 1")),
         fax(4, 0, 1, &bits("001 1000 11 1 1 1 1")),
