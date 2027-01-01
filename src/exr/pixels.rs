@@ -193,13 +193,19 @@ impl Chunk<'_> {
         let length = rows.iter().map(|&i| row_length(i)).sum();
         // Deflate makes the data up to about 1000 times smaller, and PIZ even a bit more. This
         // stops small files from using a lot of memory. DWAA and DWAB can shrink a block of 64
-        // samples to 4 bytes before that.
-        let is_dwa = matches!(self.header.compression, Compression::Dwaa | Compression::Dwab);
-        let most = if is_dwa { 4096 * 64 } else { 4096 };
+        // samples to 4 bytes before that. JPEG 2000 needs almost nothing for large areas without
+        // a picture.
+        let most = match self.header.compression {
+            Compression::Dwaa | Compression::Dwab => 4096 * 64,
+            Compression::Htj2k256 | Compression::Htj2k32 | Compression::Lj2k => usize::MAX,
+            _ => 4096,
+        };
         if data.len() < length / most {
             return Err(DecodeError::Truncated);
         }
-        let data = decompress(self.header.compression, data, channels, &planes, &rows, length)?;
+        let compression = self.header.compression;
+        let size = (width, height);
+        let data = decompress(compression, data, channels, &planes, &rows, size, length)?;
 
         let mut data = &data[..];
         let step = self.selection.sources.len();

@@ -34,6 +34,15 @@ pub struct Component {
 }
 
 impl Component {
+    /// The smallest number that a sample can be.
+    pub fn smallest(&self) -> i64 {
+        if self.is_signed {
+            -1 << (self.bits - 1)
+        } else {
+            0
+        }
+    }
+
     /// The samples that lie in an area of the grid.
     pub fn area(&self, area: Area) -> Area {
         area.divide(self.dx, self.dy)
@@ -90,8 +99,8 @@ impl Size {
             if dx == 0 || dy == 0 || component.bits > 38 {
                 return Err(DecodeError::Invalid("component"));
             }
-            if component.bits > 30 {
-                return Err(DecodeError::Unsupported("more than 30 bits per sample"));
+            if component.bits > 32 {
+                return Err(DecodeError::Unsupported("more than 32 bits per sample"));
             }
             components.push(component);
         }
@@ -208,6 +217,66 @@ impl Quantization {
     }
 }
 
+/// Changes the samples after everything else.
+pub enum Curve {
+    /// Negative numbers count in the other direction, which is the order of floating point
+    /// numbers.
+    Flip,
+    /// Points at even distances, and maybe `Flip` after them.
+    Table { first: f64, last: f64, points: Vec<f64>, flips: bool },
+}
+
+impl Curve {
+    fn read(data: &mut Reader, bits: u8) -> Result<Option<Curve>, DecodeError> {
+        let [depth, kind] = data.array()?;
+        match kind {
+            0 => return Ok(None),
+            2..=4 if (depth & 127) + 1 != bits => return Err(DecodeError::Invalid("curve")),
+            2 | 4 => {}
+            3 => return Ok(Some(Curve::Flip)),
+            _ => return Err(DecodeError::Unsupported("this kind of curve")),
+        }
+        let count = data.u16()? as usize + 1;
+        let [first, last] = [data.u32()?, data.u32()?].map(|x| x as f64 / u32::MAX as f64);
+        let point_bits = data.u8()?;
+        if count < 2 || first >= last || !(1..=32).contains(&point_bits) {
+            return Err(DecodeError::Invalid("curve"));
+        }
+        let bytes = match point_bits {
+            0..=8 => 1,
+            9..=16 => 2,
+            _ => 4,
+        };
+        let points = data.take(count * bytes)?.chunks_exact(bytes).map(|bytes| {
+            let point = bytes.iter().fold(0, |sum, &byte| sum << 8 | byte as u64);
+            point as f64 / (1u64 << point_bits) as f64
+        });
+        Ok(Some(Curve::Table { first, last, points: points.collect(), flips: kind == 4 }))
+    }
+
+    /// Changes a sample. `middle` is half the number of values that it can have, and zero is in
+    /// the middle of them here.
+    pub fn apply(&self, sample: f64, middle: f64, is_signed: bool) -> f64 {
+        let sample = match self {
+            Curve::Flip => sample,
+            Curve::Table { first, last, points, .. } => {
+                let input = (sample / (2.0 * middle) + 0.5).clamp(*first, *last);
+                let place = (input - first) / (last - first) * (points.len() - 1) as f64;
+                let i = (place as usize).min(points.len() - 2);
+                let value = points[i] + (place - i as f64) * (points[i + 1] - points[i]);
+                (value - 0.5) * (2.0 * middle)
+            }
+        };
+        let sample = sample.round_ties_even().clamp(-middle, middle - 1.0);
+        let flips = matches!(self, Curve::Flip | Curve::Table { flips: true, .. });
+        if flips && is_signed && sample < 0.0 {
+            -sample - middle - 1.0
+        } else {
+            sample
+        }
+    }
+}
+
 /// The order in which the packets of a tile come. The letters are layer, resolution,
 /// component and position.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -259,17 +328,21 @@ pub struct ComponentParameters {
     coding: Option<Rc<Coding>>,
     quantization: Option<Rc<Quantization>>,
     /// Whether this header has these for this component alone.
-    is_own: (bool, bool),
+    is_own: (bool, bool, bool),
+    pub curve: Option<Rc<Curve>>,
+    bits: u8,
     /// By how many planes the important coefficients are moved up.
     pub shift: u32,
 }
 
 impl Parameters {
-    fn new(components: usize) -> Self {
-        let component = ComponentParameters {
+    fn new(components: &[Component]) -> Self {
+        let new = |component: &Component| ComponentParameters {
             coding: None,
             quantization: None,
-            is_own: (false, false),
+            is_own: (false, false, false),
+            curve: None,
+            bits: component.bits,
             shift: 0,
         };
         Parameters {
@@ -279,7 +352,7 @@ impl Parameters {
             has_packet_starts: false,
             has_header_ends: false,
             progressions: Vec::new(),
-            components: vec![component; components],
+            components: components.iter().map(new).collect(),
         }
     }
 
@@ -345,8 +418,18 @@ impl Parameters {
                     });
                 }
             }
-            // Only a kind that changes nothing here could be ignored.
-            CURVE => return Err(DecodeError::Unsupported("samples with a curve")),
+            CURVE => {
+                let index = data.u16()? as usize;
+                let is_own = index != 0xFFFF;
+                for (i, component) in self.components.iter_mut().enumerate() {
+                    let is_meant = if is_own { i == index } else { !component.is_own.2 };
+                    if is_meant {
+                        let curve = Curve::read(&mut Reader(data.0), component.bits)?;
+                        component.curve = curve.map(Rc::new);
+                        component.is_own.2 = is_own;
+                    }
+                }
+            }
             _ => {}
         }
         Ok(())
@@ -407,7 +490,7 @@ impl<'a> Codestream<'a> {
             return Err(DecodeError::UnknownFormat);
         }
         let size = Size::read(data.segment()?)?;
-        let mut parameters = Parameters::new(size.components.len());
+        let mut parameters = Parameters::new(&size.components);
         let mut packed = Vec::new();
         loop {
             let rest = data.0;
@@ -460,7 +543,7 @@ impl<'a> Codestream<'a> {
             let is_first = slot.is_none();
             let tile = slot.get_or_insert_with(|| {
                 let mut parameters = self.parameters.clone();
-                parameters.components.iter_mut().for_each(|c| c.is_own = (false, false));
+                parameters.components.iter_mut().for_each(|c| c.is_own = (false, false, false));
                 Tile { parameters, parts: Vec::new(), headers: None }
             });
             if is_first != (part == 0) {

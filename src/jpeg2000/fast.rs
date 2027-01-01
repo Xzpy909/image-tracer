@@ -24,9 +24,9 @@ impl<'a> Forward<'a> {
         Forward { data: data.iter(), fill, buffer: 0, count: 0, last: 0 }
     }
 
-    /// The next bits, up to 32.
+    /// The next bits, up to 56.
     #[inline]
-    fn read(&mut self, count: u32) -> u32 {
+    fn read(&mut self, count: u32) -> u64 {
         if self.count < count {
             while self.count <= 56 {
                 let byte = self.data.next().copied().unwrap_or(self.fill);
@@ -38,7 +38,7 @@ impl<'a> Forward<'a> {
         let value = self.buffer & ((1 << count) - 1);
         self.buffer >>= count;
         self.count -= count;
-        value as u32
+        value
     }
 }
 
@@ -215,7 +215,7 @@ impl BlockDecoder {
         // coefficients. Both have a border.
         let mut above = vec![0u16; columns + 4];
         let mut entries = vec![0u16; columns + 4];
-        let mut above_numbers = vec![0u32; 2 * columns + 4];
+        let mut above_numbers = vec![0u64; 2 * columns + 4];
         let mut numbers = above_numbers.clone();
         for y in (0..height).step_by(2) {
             let table = &CODES[(y > 0) as usize];
@@ -269,7 +269,7 @@ impl BlockDecoder {
                             let is_negative = number & 1 == 1;
                             // The highest bit can be known, and the lowest is the sign. Half a
                             // step takes its place.
-                            let number = number | (entry as u32 >> (8 + i) & 1) << length | 1;
+                            let number = number | (entry as u64 >> (8 + i) & 1) << length | 1;
                             if y < height {
                                 self.values[y * width + x] = (number + 2) << (planes - 1);
                                 self.flags[(y + 1) * (width + 2) + x + 1] =
@@ -337,7 +337,9 @@ impl BlockDecoder {
                     if self.flags[(y + 1) * (self.width + 2) + x + 1] & FOUND != 0 {
                         let value = &mut self.values[y * self.width + x];
                         // The half step becomes this bit, and a new one goes below it.
-                        *value = *value & !(2 << plane) | bits.read(1) << (plane + 1) | 1 << plane;
+                        *value = *value & !(2 << plane)
+                            | (bits.read(1) as u64) << (plane + 1)
+                            | 1 << plane;
                     }
                 }
             }
