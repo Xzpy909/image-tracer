@@ -29,9 +29,28 @@ pub(crate) fn half(bits: u16) -> f32 {
     f32::from_bits(sign | value)
 }
 
+/// Rounds to half precision, to an even number in the middle. Large numbers become infinite.
+pub(crate) fn to_half(value: f32) -> u16 {
+    let bits = value.to_bits();
+    let sign = (bits >> 16) as u16 & 0x8000;
+    let size = f32::from_bits(bits & 0x7FFF_FFFF);
+    sign | if size < 1.0 / 16384.0 {
+        // The smallest numbers have the same distance to each other. The sum rounds to it.
+        let rounded = size + 0.5;
+        (rounded.to_bits() - 0.5f32.to_bits()) as u16
+    } else if size.is_nan() {
+        0x7E00
+    } else {
+        // The lowest 13 bits go away, and the exponent has another start.
+        let bits = size.to_bits() - (112 << 23);
+        let rounded = (bits + 0xFFF + (bits >> 13 & 1)) >> 13;
+        rounded.min(0x7C00) as u16
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{half, small_float};
+    use super::{half, small_float, to_half};
 
     #[test]
     fn all_halves() {
@@ -39,5 +58,19 @@ mod tests {
             let (a, b) = (half(bits), small_float(bits as u32, 5, 10));
             assert!(a == b || a.is_nan() && b.is_nan(), "{bits:#X}");
         }
+    }
+
+    #[test]
+    fn rounding() {
+        for bits in 0..0x7C00 {
+            let (low, high) = (half(bits), if bits < 0x7BFF { half(bits + 1) } else { 65536.0 });
+            let middle = (low + high) / 2.0;
+            let even = bits + bits % 2;
+            assert_eq!([low, middle].map(to_half), [bits, even]);
+            assert_eq!([middle.next_down(), middle.next_up()].map(to_half), [bits, bits + 1]);
+            assert_eq!(to_half(-low), bits | 0x8000);
+        }
+        assert_eq!([f32::MAX, f32::INFINITY].map(to_half), [0x7C00; 2]);
+        assert!(half(to_half(f32::NAN)).is_nan());
     }
 }

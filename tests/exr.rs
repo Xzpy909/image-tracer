@@ -7,6 +7,7 @@ use image_tracer::exr::{Compression, ExrFile};
 use image_tracer::{Channels, DecodeError, Format, Image, Samples};
 
 const PIZ: &[u8] = include_bytes!("exr/piz.exr");
+const DWAA: &[u8] = include_bytes!("exr/dwaa.exr");
 const PXR24: &[u8] = include_bytes!("exr/pxr24.exr");
 
 const HALF: u8 = 1;
@@ -191,6 +192,31 @@ fn files_of_openexr() {
 }
 
 #[test]
+fn cosines() {
+    // One block, which has only its average times 8.
+    let zlib = |data: [u8; 2]| [&[0x78, 1, 1, 2, 0, 0xFD, 0xFF][..], &data].concat();
+    let (ac, dc) = (zlib([0, 0xFF]), zlib([0, 0x48 + 128]));
+    let numbers = [0, 0, 0, ac.len() as u64, dc.len() as u64, 0, 0, 0, 1, 1, 1];
+    let numbers: Vec<u8> = numbers.into_iter().flat_map(u64::to_le_bytes).collect();
+    let data = [numbers, ac, dc].concat();
+    let file = simple(&[("Y", HALF, false, 1)], 9, [0, 0, 2, 1], &[&data]);
+    check(&file, Channels::Gray, &[1.0; 6]);
+
+    // Colors with loss, and alpha without.
+    let image = image_tracer::decode(DWAA).unwrap();
+    assert_eq!((image.width, image.height, image.channels), (21, 13, Channels::Rgba));
+    let Samples::F32(samples) = image.samples else { panic!("not floating point") };
+    for (i, pixel) in samples.chunks(4).enumerate() {
+        let (x, y) = ((i % 21) as f32, (i / 21) as f32);
+        let alpha = if x < 9.0 { 1.0 } else { 0.5 };
+        assert_eq!(pixel[3], alpha);
+        for (sample, expected) in pixel.iter().zip([x / 10.0, y / 10.0 + x / 20.0, 0.25]) {
+            assert!((sample * alpha - expected).abs() < 0.05, "{sample} at {x}, {y}");
+        }
+    }
+}
+
+#[test]
 fn tiles() {
     let mut header = header(&[("Y", HALF, false, 1)], 0, [1, 1, 3, 2]);
     header.extend(attribute("tiles", "tiledesc", &[2, 0, 0, 0, 2, 0, 0, 0, 0]));
@@ -228,11 +254,11 @@ fn parts() {
 
 #[test]
 fn info() {
-    let file = simple(&[("Y", HALF, false, 1)], 8, [-1, 2, 3, 4], &[]);
+    let file = simple(&[("Y", HALF, false, 1)], 10, [-1, 2, 3, 4], &[]);
     let info = ExrFile::new(&file).unwrap().info(0).unwrap();
     assert_eq!((info.data_window.x, info.data_window.y), (-1, 2));
     assert_eq!((info.data_window.width, info.data_window.height), (5, 3));
-    assert_eq!((info.channels, info.compression), (vec!["Y".into()], Compression::Other(8)));
+    assert_eq!((info.channels, info.compression), (vec!["Y".into()], Compression::Other(10)));
     assert_eq!(Format::detect(&file), Some(Format::Exr));
     assert_eq!(Format::from_extension("exr"), Some(Format::Exr));
     let error = DecodeError::Unsupported("this compression");
@@ -256,6 +282,7 @@ fn damage() {
     let gray = [("Y", HALF, true, 1)];
     for file in [
         PIZ.to_vec(),
+        DWAA.to_vec(),
         PXR24.to_vec(),
         simple(&smaller, 0, [-1, 0, 1, 1], &[&[1; 8], &[1; 6]]),
         simple(&gray, 7, [0, 0, 4, 0], &[&[0xBC, 0, 0xFC, 0xBC, 0, 0xFC]]),

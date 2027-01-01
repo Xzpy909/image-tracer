@@ -18,6 +18,15 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn new(number: u32) -> Option<Self> {
+        match number {
+            0 => Some(Kind::Whole),
+            1 => Some(Kind::Half),
+            2 => Some(Kind::Float),
+            _ => None,
+        }
+    }
+
     pub fn bytes(self) -> usize {
         if self == Kind::Half {
             2
@@ -80,7 +89,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Text that ends with a zero.
-    fn text(&mut self) -> Result<&'a [u8], DecodeError> {
+    pub fn text(&mut self) -> Result<&'a [u8], DecodeError> {
         let length = self.0.iter().position(|&byte| byte == 0).ok_or(DecodeError::Truncated)?;
         let text = &self.0[..length];
         self.0 = &self.0[length + 1..];
@@ -216,12 +225,7 @@ fn read_channels(mut data: Reader) -> Result<Vec<Channel>, DecodeError> {
         if name.is_empty() {
             return Ok(channels);
         }
-        let kind = match data.u32()? {
-            0 => Kind::Whole,
-            1 => Kind::Half,
-            2 => Kind::Float,
-            _ => return Err(DecodeError::Invalid("kind of samples")),
-        };
+        let kind = Kind::new(data.u32()?).ok_or(DecodeError::Invalid("kind of samples"))?;
         let [is_even, _, _, _] = data.array()?;
         let step = (data.u32()?, data.u32()?);
         if step.0 == 0 || step.1 == 0 || step.0 > 1 << 16 || step.1 > 1 << 16 {
