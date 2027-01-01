@@ -164,6 +164,54 @@ impl<'a> Decoder<'a> {
     }
 }
 
+/// The components of a JPEG 2000 file inside another format, which says what they mean.
+pub(crate) struct Components {
+    pub width: usize,
+    pub height: usize,
+    /// Whether the first three were stored as brightness and differences of color. They are
+    /// red, green and blue here.
+    pub mixes_colors: bool,
+    pub damaged: bool,
+    area: wavelet::Area,
+    pixel: (u32, u32),
+    samples: Vec<Option<pixels::Samples>>,
+}
+
+impl Components {
+    /// Decodes the first `count` components, which can have up to `size` pixels.
+    pub fn decode(
+        file: &[u8],
+        count: usize,
+        size: (u32, u32),
+        settings: &Settings,
+    ) -> Result<Self, DecodeError> {
+        let decoder = Decoder { file, settings: *settings };
+        let (_, stream) = decoder.read()?;
+        let used = stream.size.components.get(..count);
+        let used = used.ok_or(DecodeError::Invalid("number of components"))?;
+        let pixel = |step: fn(&codestream::Component) -> u32| used.iter().map(step).min();
+        let pixel = (pixel(|c| c.dx).unwrap_or(1), pixel(|c| c.dy).unwrap_or(1));
+        let area = stream.size.area.divide(pixel.0, pixel.1);
+        if area.is_empty() || area.x1 - area.x0 > size.0 || area.y1 - area.y0 > size.1 {
+            return Err(DecodeError::Invalid("size of JPEG 2000 data"));
+        }
+        let (samples, damaged) = pixels::decode(&stream, |i| i < count, settings)?;
+        let mixes_colors = stream.parameters.mixes_colors;
+        let (width, height) = (area.width(), area.height());
+        Ok(Components { width, height, mixes_colors, damaged, area, pixel, samples })
+    }
+
+    /// A row of a component, with numbers as they were before compression.
+    pub fn row(&self, component: usize, y: usize) -> impl Iterator<Item = i32> + '_ {
+        let samples = self.samples[component].as_ref();
+        samples.into_iter().flat_map(move |samples| {
+            let stored = samples.component;
+            let middle = if stored.is_signed { 1 << (stored.bits - 1) } else { 0 };
+            samples.row(y, self.area, self.pixel).map(move |value| value as i32 - middle)
+        })
+    }
+}
+
 /// Width and height in pixels.
 fn size(meaning: &Meaning, stream: &Codestream) -> (u32, u32) {
     let (dx, dy) = meaning.pixel(&stream.size.components);

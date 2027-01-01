@@ -14,6 +14,29 @@ pub struct Samples {
     pub values: Vec<u32>,
 }
 
+impl Samples {
+    /// A row of pixels. Each of them covers `dx` times `dy` points of the grid, and `area` has
+    /// all. Pixels get the sample that covers them if the component is smaller.
+    pub fn row(
+        &self,
+        y: usize,
+        area: Area,
+        (dx, dy): (u32, u32),
+    ) -> impl Iterator<Item = u32> + '_ {
+        let find = |i: usize, first: u32, step: u32, own: u32, own_first: u32, len: usize| {
+            let at = (first as u64 + i as u64) * step as u64 / own as u64;
+            (at.saturating_sub(own_first as u64) as usize).min(len - 1)
+        };
+        let (own, component) = (self.area, self.component);
+        let line = find(y, area.y0, dy, component.dy, own.y0, own.height());
+        let line = &self.values[line * own.width()..][..own.width()];
+        (0..area.width()).map(move |x| match component.dx == dx {
+            true => line[x],
+            false => line[find(x, area.x0, dx, component.dx, own.x0, own.width())],
+        })
+    }
+}
+
 /// A component of a tile after the wavelet.
 enum Coefficients {
     Whole(Vec<i32>),

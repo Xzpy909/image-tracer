@@ -130,6 +130,7 @@ impl Layout {
             7 => Compression::Jpeg,
             8 | 32946 => Compression::Deflate,
             32773 => Compression::PackBits,
+            33003..=33005 | 34712 => Compression::Jpeg2000,
             other => Compression::Other(other as u16),
         };
         let is_fax = matches!(
@@ -139,6 +140,8 @@ impl Layout {
         let color = match directory.number(PHOTOMETRIC) {
             Some(0) => Color::InvertedGray,
             Some(1 | 4) => Color::Gray,
+            // Slides from microscopes say RGB, but this compression means something else.
+            Some(2) if number(COMPRESSION, 1) == 33003 => Color::YCbCr,
             Some(2) => Color::Rgb,
             Some(3) => Color::Palette,
             Some(5) if number(INK_SET, 1) == 1 => Color::Cmyk,
